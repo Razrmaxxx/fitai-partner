@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0F12">
+<meta name="robots" content="noindex">
+<title>FitAI · тренування</title>
+<style>
+  /* Тема як у FitAI: темний фон, лайм — лише головна дія. */
+  :root { --bg:#0E0F12; --tile:#16181D; --tile2:#1C1F25; --line:#3A3F48; --text:#F2F3F5; --muted:#B4B9C2; --lime:#C6FF00; --on-lime:#0E0F12; --err:#FF6B6B; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+         padding:16px 16px calc(120px + env(safe-area-inset-bottom)); max-width:640px; margin-inline:auto; }
+  h1 { font-size:30px; font-weight:900; margin:8px 0 2px; }
+  .muted { color:var(--muted); }
+  .label { font-size:11px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:var(--muted); }
+  .tile { background:var(--tile); border-radius:20px; padding:16px; margin:12px 0; }
+  .ex-name { font-size:17px; font-weight:700; margin:2px 0 10px; }
+  .row { display:grid; grid-template-columns:28px 1fr 1fr 52px; gap:8px; align-items:center; margin:6px 0; }
+  .row.timed { grid-template-columns:28px 2fr 52px; }
+  .num { font-weight:700; color:var(--muted); text-align:center; }
+  label.field { position:relative; display:block; }
+  input { width:100%; height:48px; border-radius:12px; border:1px solid var(--line); background:var(--tile2); color:var(--text);
+          font-size:18px; padding:0 34px 0 12px; font-variant-numeric:tabular-nums; }
+  input:focus { outline:2px solid var(--lime); border-color:transparent; }
+  .suffix { position:absolute; right:10px; top:50%; transform:translateY(-50%); font-size:13px; color:var(--muted); pointer-events:none; }
+  button { font:inherit; cursor:pointer; border:0; }
+  .check { width:52px; height:52px; border-radius:50%; background:var(--tile2); color:var(--muted); font-size:22px; border:1px solid var(--line); }
+  .check.on { background:var(--lime); color:var(--on-lime); border-color:transparent; transform:scale(1); animation:pop .25s ease; }
+  @keyframes pop { 0%{transform:scale(.8)} 70%{transform:scale(1.08)} 100%{transform:scale(1)} }
+  @media (prefers-reduced-motion: reduce) { .check.on { animation:none; } }
+  .add { background:none; color:var(--lime); padding:10px 4px; min-height:44px; }
+  .bar { position:fixed; left:0; right:0; bottom:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--tile);
+         display:flex; gap:10px; align-items:center; max-width:640px; margin-inline:auto; }
+  .primary { flex:1; height:56px; border-radius:28px; background:var(--lime); color:var(--on-lime); font-size:17px; font-weight:800; }
+  .primary[disabled] { opacity:.4; }
+  .rest { font-variant-numeric:tabular-nums; font-weight:800; min-width:64px; text-align:center; color:var(--lime); }
+  .note { font-size:14px; color:var(--muted); }
+  .err { color:var(--err); }
+  a.btn { display:block; text-align:center; text-decoration:none; height:56px; line-height:56px; border-radius:28px; background:var(--lime); color:var(--on-lime); font-weight:800; margin:12px 0; }
+  .secondary { width:100%; height:48px; border-radius:24px; background:var(--tile2); color:var(--text); border:1px solid var(--line); margin-top:8px; }
+</style>
+</head>
+<body>
+<main id="app"><p class="muted">Завантаження…</p></main>
+<div class="bar" id="bar" hidden>
+  <div class="rest" id="rest" aria-live="polite"></div>
+  <button class="primary" id="done">Готово — надіслати</button>
+</div>
+<script>
+// Сторінка без сервера: тренування приходить у частині посилання після «#», результати так само йдуть назад.
+// Формат збігається з PartnerLink.kt: JSON → raw deflate → base64url.
+const $ = (s) => document.querySelector(s);
+const app = $('#app');
+
+function b64urlToBytes(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
+function bytesToB64url(b) {
+  let s = ''; b.forEach((x) => (s += String.fromCharCode(x)));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function unpack(data) {
+  const stream = new Blob([b64urlToBytes(data)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return JSON.parse(await new Response(stream).text());
+}
+async function pack(obj) {
+  const stream = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  return bytesToB64url(new Uint8Array(await new Response(stream).arrayBuffer()));
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (n) => (n == null ? '' : String(n));
+const num = (v) => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) && x > 0 ? x : null; };
+
+let w = null; // тренування
+const key = () => 'fitai-' + w.id;
+function save() { try { localStorage.setItem(key(), JSON.stringify(w.ex)); } catch (e) {} }
+function restore() { try { const s = localStorage.getItem(key()); if (s) w.ex = JSON.parse(s); } catch (e) {} }
+
+function render() {
+  const date = new Date(w.at).toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' });
+  app.innerHTML = `
+    <div class="label">${esc(date)}</div>
+    <h1>${esc(w.title || 'Тренування')}</h1>
+    <p class="muted">${esc(w.name || '')}, ваги підібрані за твоїми минулими результатами. Зробив інакше — зміни цифру, потім ✓.</p>
+    ${w.ex.map((e, i) => exHtml(e, i)).join('')}
+    <p class="note">Прогрес зберігається на цьому телефоні, тож сторінку можна закрити й відкрити знову.</p>`;
+  $('#bar').hidden = false;
+  updateDone();
+}
+function exHtml(e, i) {
+  const timed = e.t !== 'STRENGTH';
+  const rows = e.s.map((s, j) => `
+    <div class="row ${timed ? 'timed' : ''}">
+      <div class="num">${j + 1}</div>
+      ${timed
+        ? `<label class="field"><input inputmode="numeric" aria-label="Секунди, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="d" value="${fmt(s.d)}"><span class="suffix">с</span></label>`
+        : `<label class="field"><input inputmode="decimal" aria-label="Вага, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="w" value="${fmt(s.w)}" placeholder="—"><span class="suffix">кг</span></label>
+           <label class="field"><input inputmode="numeric" aria-label="Повтори, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="r" value="${fmt(s.r)}"><span class="suffix">повт</span></label>`}
+      <button class="check ${s.ok ? 'on' : ''}" aria-pressed="${!!s.ok}" aria-label="Підхід ${j + 1} виконано" data-ok="${i}:${j}">✓</button>
+    </div>`).join('');
+  return `<section class="tile"><div class="ex-name">${esc(e.n)}</div>${rows}
+    <button class="add" data-add="${i}">+ Підхід</button></section>`;
+}
+function updateDone() { $('#done').disabled = !w.ex.some((e) => e.s.some((s) => s.ok)); }
+
+let timer = null;
+function startRest(sec) {
+  clearInterval(timer); let left = sec;
+  const tick = () => { $('#rest').textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : ''; if (left-- <= 0) { clearInterval(timer); navigator.vibrate?.(400); } };
+  tick(); timer = setInterval(tick, 1000);
+}
+
+app.addEventListener('input', (ev) => {
+  const t = ev.target; if (!t.dataset.k) return;
+  const s = w.ex[t.dataset.i].s[t.dataset.j];
+  s[t.dataset.k] = t.dataset.k === 'w' ? num(t.value) : (parseInt(t.value, 10) || null);
+  save();
+});
+app.addEventListener('click', (ev) => {
+  const ok = ev.target.closest('[data-ok]'); const add = ev.target.closest('[data-add]');
+  if (ok) {
+    const [i, j] = ok.dataset.ok.split(':').map(Number); const s = w.ex[i].s[j];
+    s.ok = !s.ok; ok.classList.toggle('on', s.ok); ok.setAttribute('aria-pressed', s.ok);
+    if (s.ok) startRest(w.ex[i].rest || 90);
+    save(); updateDone();
+  } else if (add) {
+    const e = w.ex[add.dataset.add]; const last = e.s[e.s.length - 1] || {};
+    e.s.push({ w: last.w ?? null, r: last.r ?? null, d: last.d ?? null, ok: false }); save(); render();
+  }
+});
+
+$('#done').addEventListener('click', async () => {
+  const result = { v: 1, id: w.id, at: Date.now(), ex: w.ex.map((e) => ({ id: e.id, n: e.n, t: e.t, rest: e.rest, s: e.s.map((s) => ({ w: s.w ?? undefined, r: s.r ?? undefined, d: s.d ?? undefined, ok: !!s.ok })) })) };
+  const url = location.origin + location.pathname + '#r=' + (await pack(result));
+  const text = `Мої результати 💪 ${url}`;
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(text); alert('Посилання скопійовано — надішли його в чат.'); } catch (e) { prompt('Скопіюй і надішли:', text); }
+});
+
+function showResult(data, r) {
+  const sets = r.ex.reduce((n, e) => n + e.s.filter((s) => s.ok).length, 0);
+  const intent = `intent://import?r=${data}#Intent;scheme=fitai;package=ua.personal.fitai;end`;
+  app.innerHTML = `
+    <div class="label">Результати напарника</div>
+    <h1>${sets} підходів</h1>
+    <div class="tile">${r.ex.map((e) => `<div class="ex-name">${esc(e.n)}</div><p class="muted">${e.s.filter((s) => s.ok).map((s) => s.d ? `${s.d} с` : `${s.w ?? '—'} кг × ${s.r ?? 0}`).join(', ') || 'не виконано'}</p>`).join('')}</div>
+    <a class="btn" href="${intent}">Відкрити у FitAI</a>
+    <p class="note">Кнопка працює на Android із встановленим FitAI. Або поділись цим посиланням у FitAI через «Поділитися».</p>`;
+}
+
+// Нове посилання у тій самій вкладці змінює лише «#» — перечитуємо сторінку.
+window.addEventListener('hashchange', () => location.reload());
+
+(async () => {
+  const m = location.hash.match(/^#([wr])=([A-Za-z0-9_-]+)/);
+  if (!m) { app.innerHTML = '<h1>FitAI</h1><p class="muted">Відкрий посилання на тренування, яке тобі надіслали.</p>'; return; }
+  if (!('DecompressionStream' in window)) { app.innerHTML = '<p class="err">Онови iOS/браузер: потрібна підтримка DecompressionStream (iOS 16.4+).</p>'; return; }
+  try {
+    const obj = await unpack(m[2]);
+    if (m[1] === 'r') return showResult(m[2], obj);
+    w = obj; w.ex.forEach((e) => e.s.forEach((s) => { s.ok = !!s.ok; }));
+    restore(); render();
+  } catch (e) {
+    app.innerHTML = '<p class="err">Посилання пошкоджене — попроси надіслати ще раз.</p>';
+  }
+})();
+</script>
+</body>
+</html>
