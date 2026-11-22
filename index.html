@@ -40,6 +40,13 @@
   .note { font-size:14px; color:var(--muted); }
   .err { color:var(--err); }
   a.btn { display:block; text-align:center; text-decoration:none; height:56px; line-height:56px; border-radius:28px; background:var(--lime); color:var(--on-lime); font-weight:800; margin:12px 0; }
+  .sheet { position:fixed; inset:0; background:rgba(0,0,0,.6); display:flex; align-items:flex-end; z-index:10; }
+  .sheet-body { width:100%; max-width:640px; margin-inline:auto; background:var(--tile); border-radius:24px 24px 0 0;
+                padding:20px 16px calc(20px + env(safe-area-inset-bottom)); }
+  .sheet-body h2 { margin:0 0 4px; font-size:20px; }
+  .app { display:flex; align-items:center; justify-content:center; height:52px; border-radius:26px; margin-top:10px;
+         text-decoration:none; font-weight:800; color:var(--text); background:var(--tile2); border:1px solid var(--line); width:100%; font-size:16px; }
+  .app.main { background:var(--lime); color:var(--on-lime); border-color:transparent; }
   .secondary { width:100%; height:48px; border-radius:24px; background:var(--tile2); color:var(--text); border:1px solid var(--line); margin-top:8px; }
 </style>
 </head>
@@ -136,10 +143,38 @@ app.addEventListener('click', (ev) => {
 $('#done').addEventListener('click', async () => {
   const result = { v: 1, id: w.id, at: Date.now(), ex: w.ex.map((e) => ({ id: e.id, n: e.n, t: e.t, rest: e.rest, s: e.s.map((s) => ({ w: s.w ?? undefined, r: s.r ?? undefined, d: s.d ?? undefined, ok: !!s.ok })) })) };
   const url = location.origin + location.pathname + '#r=' + (await pack(result));
-  const text = `Мої результати 💪 ${url}`;
-  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(text); alert('Посилання скопійовано — надішли його в чат.'); } catch (e) { prompt('Скопіюй і надішли:', text); }
+  showSendSheet(url);
 });
+
+// Замість системного меню iOS (де першими Пошта й Повідомлення) — одразу потрібні месенджери.
+function showSendSheet(url) {
+  const msg = 'Мої результати 💪';
+  const text = `${msg} ${url}`;
+  const enc = encodeURIComponent;
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.innerHTML = `
+    <div class="sheet-body" role="dialog" aria-label="Надіслати результати">
+      <h2>Надіслати результати</h2>
+      <p class="muted">Обери чат із тим, хто надіслав тобі тренування.</p>
+      <a class="app main" href="tg://msg_url?url=${enc(url)}&text=${enc(msg)}">Telegram</a>
+      <a class="app" href="viber://forward?text=${enc(text)}">Viber</a>
+      <a class="app" href="https://wa.me/?text=${enc(text)}">WhatsApp</a>
+      <button class="app" id="other">Інше…</button>
+      <button class="app" id="copy">Скопіювати посилання</button>
+      <button class="add" id="close" style="width:100%;margin-top:6px">Скасувати</button>
+    </div>`;
+  document.body.appendChild(sheet);
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.remove(); });
+  sheet.querySelector('#close').onclick = () => sheet.remove();
+  sheet.querySelector('#other').onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ text }); } catch (e) {} } else { copy(text); }
+  };
+  sheet.querySelector('#copy').onclick = () => copy(text);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); alert('Скопійовано — встав у чат.'); } catch (e) { prompt('Скопіюй і надішли:', text); }
+}
 
 function showResult(data, r) {
   const sets = r.ex.reduce((n, e) => n + e.s.filter((s) => s.ok).length, 0);
