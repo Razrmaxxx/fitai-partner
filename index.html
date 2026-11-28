@@ -47,6 +47,12 @@
   .app { display:flex; align-items:center; justify-content:center; height:52px; border-radius:26px; margin-top:10px;
          text-decoration:none; font-weight:800; color:var(--text); background:var(--tile2); border:1px solid var(--line); width:100%; font-size:16px; }
   .app.main { background:var(--lime); color:var(--on-lime); border-color:transparent; }
+  details.day { border-top:1px solid var(--line); padding:10px 0; }
+  details.day:first-of-type { border-top:0; }
+  details.day summary { cursor:pointer; list-style:none; min-height:44px; }
+  details.day summary::-webkit-details-marker { display:none; }
+  details.day summary::after { content:'›'; float:right; color:var(--muted); transition:transform .2s; }
+  details.day[open] summary::after { transform:rotate(90deg); }
   .secondary { width:100%; height:48px; border-radius:24px; background:var(--tile2); color:var(--text); border:1px solid var(--line); margin-top:8px; }
 </style>
 </head>
@@ -120,20 +126,78 @@ function exHtml(e, i) {
 const setTxt = (s) => (s.d ? `${s.d} с` : `${s.w ?? '—'}×${s.r ?? 0}`);
 const dateTxt = (ms) => new Date(ms).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
 
-/** «Моя історія»: останні тренування й рекорди напарника (приходять у посиланні від FitAI). */
+/** «Моя історія»: прогрес, тренування (розгортаються на дотик) і рекорди напарника. */
 function historyHtml(h) {
   const hist = h.hist || [], rec = h.rec || [];
   if (!hist.length && !rec.length) return '';
+  progData = h.prog || [];
   return `
+    ${progressHtml(progData)}
     <section class="tile">
       <div class="label">Мої тренування</div>
-      ${hist.map((d) => `<p style="margin:8px 0"><b>${esc(dateTxt(d.at))}</b> · ${esc(d.title)}<br><span class="muted">${d.sets} підходів · ${d.vol} кг обсягу</span></p>`).join('')}
+      ${hist.map((d) => `
+        <details class="day">
+          <summary><b>${esc(dateTxt(d.at))}</b> · ${esc(d.title)}<br><span class="muted">${d.sets} підходів · ${d.vol} кг обсягу</span></summary>
+          ${(d.ex || []).map((e) => `<p class="note" style="margin:8px 0 0"><b style="color:var(--text)">${esc(e.n)}</b><br>${e.s.map(setTxt).join(' · ')}</p>`).join('') || '<p class="note">Деталей немає</p>'}
+        </details>`).join('')}
     </section>
     <section class="tile">
       <div class="label">Мої рекорди</div>
       ${rec.map((r) => `<p style="margin:8px 0"><b>${esc(r.n)}</b><br><span class="muted">${r.w} кг × ${r.r} · ≈ ${r.e1rm} кг на 1 повтор · ${esc(dateTxt(r.at))}</span></p>`).join('')}
     </section>`;
 }
+
+// ---- «Мій прогрес»: один ряд (оціночний максимум на 1 повтор), одна вісь, дотик до точки — підпис ----
+let progData = [];
+function progressHtml(prog) {
+  if (!prog.length) return '';
+  return `
+    <section class="tile">
+      <div class="label">Мій прогрес</div>
+      <select id="prog-ex" aria-label="Вправа" style="width:100%;height:48px;border-radius:12px;background:var(--tile2);color:var(--text);border:1px solid var(--line);font-size:16px;padding:0 12px;margin:8px 0">
+        ${prog.map((p, i) => `<option value="${i}">${esc(p.n)} · ${p.pts.length} трен.</option>`).join('')}
+      </select>
+      <div id="prog-chart">${chartHtml(prog[0])}</div>
+    </section>`;
+}
+function chartHtml(p) {
+  const pts = p.pts, W = 320, H = 170, L = 40, R = 12, T = 12, B = 26;
+  const vals = pts.map((x) => x.e1rm);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 4) { lo -= 2; hi += 2; }
+  const x = (i) => (pts.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (pts.length - 1));
+  const y = (v) => T + ((hi - v) * (H - T - B)) / (hi - lo);
+  const grid = [hi, (hi + lo) / 2, lo].map((v) =>
+    `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#3A3F48" stroke-width="1" opacity=".6"/>
+     <text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#B4B9C2">${Math.round(v)}</text>`).join('');
+  const path = pts.map((q, i) => `${i ? 'L' : 'M'}${x(i)},${y(q.e1rm)}`).join(' ');
+  const dots = pts.map((q, i) =>
+    `<circle cx="${x(i)}" cy="${y(q.e1rm)}" r="5" fill="#C6FF00" stroke="#16181D" stroke-width="2"/>
+     <circle data-pt="${i}" cx="${x(i)}" cy="${y(q.e1rm)}" r="18" fill="transparent" style="cursor:pointer"/>`).join('');
+  const first = pts[0], last = pts[pts.length - 1];
+  const delta = Math.round((last.e1rm - first.e1rm) * 10) / 10;
+  const summary = pts.length > 1
+    ? `${delta >= 0 ? '+' : ''}${delta} кг за ${pts.length} трен. · зараз ≈ ${last.e1rm} кг на 1 повтор`
+    : `≈ ${last.e1rm} кг на 1 повтор — графік з'явиться після наступного тренування`;
+  return `
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Оціночний максимум: ${esc(p.n)}">
+      ${grid}
+      <path d="${path}" fill="none" stroke="#C6FF00" stroke-width="2" stroke-linejoin="round"/>
+      ${dots}
+      <text x="${x(0)}" y="${H - 6}" font-size="11" fill="#B4B9C2" text-anchor="${pts.length === 1 ? 'middle' : 'start'}">${esc(dateTxt(first.at))}</text>
+      ${pts.length > 1 ? `<text x="${x(pts.length - 1)}" y="${H - 6}" font-size="11" fill="#B4B9C2" text-anchor="end">${esc(dateTxt(last.at))}</text>` : ''}
+    </svg>
+    <p class="note" id="prog-cap" aria-live="polite" style="margin:4px 0 0">${esc(summary)}</p>`;
+}
+document.addEventListener('change', (ev) => {
+  if (ev.target.id === 'prog-ex') $('#prog-chart').innerHTML = chartHtml(progData[+ev.target.value]);
+});
+document.addEventListener('click', (ev) => {
+  const dot = ev.target.closest && ev.target.closest('[data-pt]');
+  if (!dot) return;
+  const p = progData[+($('#prog-ex')?.value || 0)], q = p.pts[+dot.dataset.pt];
+  $('#prog-cap').textContent = `${dateTxt(q.at)}: ≈ ${q.e1rm} кг на 1 повтор · найбільша вага ${q.w} кг`;
+});
 
 function updateDone() { $('#done').disabled = !w.ex.some((e) => e.s.some((s) => s.ok)); }
 
@@ -225,7 +289,7 @@ async function openCloud(key) {
     return;
   }
   w = workout; w.ex.forEach((e) => e.s.forEach((s) => { s.ok = !!s.ok; }));
-  if (hist) { w.hist = hist.hist; w.rec = hist.rec; }
+  if (hist) { w.hist = hist.hist; w.rec = hist.rec; w.prog = hist.prog; }
   restore(); render();
 }
 
