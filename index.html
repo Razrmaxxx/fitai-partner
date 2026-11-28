@@ -165,9 +165,69 @@ app.addEventListener('click', (ev) => {
 
 $('#done').addEventListener('click', async () => {
   const result = { v: 1, id: w.id, at: Date.now(), ex: w.ex.map((e) => ({ id: e.id, n: e.n, t: e.t, rest: e.rest, s: e.s.map((s) => ({ w: s.w ?? undefined, r: s.r ?? undefined, d: s.d ?? undefined, ok: !!s.ok })) })) };
+  if (cloudKey) {
+    // Постійне посилання: результат іде в хмару, FitAI забере його сам.
+    $('#done').disabled = true;
+    try {
+      await cloudWrite(cloudKey, { result: JSON.stringify(result) });
+      try { localStorage.setItem('fitai-sent-' + w.id, '1'); } catch (e) {}
+      return showSent();
+    } catch (e) {
+      $('#done').disabled = false;
+      alert('Немає інтернету або хмара недоступна. Надішли результати посиланням.');
+    }
+  }
   const url = location.origin + location.pathname + '#r=' + (await pack(result));
   showSendSheet(url);
 });
+
+// ---- Хмара (Firebase Firestore, REST) для постійного посилання #p=<ключ> ----
+const FIREBASE = { projectId: 'fitai-partner', apiKey: 'AIzaSyBVyuwqizfkmJ7bgyq4TZJyOI6j7znlwMk' };
+let cloudKey = null;
+const docUrl = (key, fields = []) =>
+  `https://firestore.googleapis.com/v1/projects/${FIREBASE.projectId}/databases/(default)/documents/partners/${key}?key=${FIREBASE.apiKey}` +
+  fields.map((f) => `&updateMask.fieldPaths=${f}`).join('');
+async function cloudRead(key) {
+  const res = await fetch(docUrl(key));
+  if (res.status === 404) return {};
+  if (!res.ok) throw new Error('read ' + res.status);
+  const fields = (await res.json()).fields || {};
+  return Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.stringValue ?? '']));
+}
+async function cloudWrite(key, values) {
+  const body = { fields: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { stringValue: v }])) };
+  const res = await fetch(docUrl(key, Object.keys(values)), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error('write ' + res.status);
+}
+function showSent() {
+  $('#bar').hidden = true;
+  const h = JSON.parse(localStorage.getItem('fitai-history') || 'null') || {};
+  app.innerHTML = `<h1>Надіслано ✓</h1><p class="muted">Результати вже в хмарі. Наступне тренування з'явиться тут, за цим самим посиланням.</p>${historyHtml(h)}`;
+}
+async function openCloud(key) {
+  cloudKey = key;
+  let doc;
+  try {
+    doc = await cloudRead(key);
+    try { localStorage.setItem('fitai-doc-' + key, JSON.stringify(doc)); } catch (e) {}
+  } catch (e) {
+    // Без інтернету в залі — беремо останню збережену копію.
+    try { doc = JSON.parse(localStorage.getItem('fitai-doc-' + key) || 'null'); } catch (e2) {}
+    if (!doc) { app.innerHTML = '<p class="err">Немає інтернету. Відкрий сторінку, коли з’явиться зв’язок.</p>'; return; }
+  }
+  const hist = doc.history ? JSON.parse(doc.history) : null;
+  if (hist) try { localStorage.setItem('fitai-history', JSON.stringify(hist)); } catch (e) {}
+  const workout = doc.workout ? JSON.parse(doc.workout) : null;
+  const sent = workout && (localStorage.getItem('fitai-sent-' + workout.id) === '1' || (doc.result || '').includes(`"id":"${workout.id}"`));
+  if (!workout || sent) {
+    $('#bar').hidden = true;
+    app.innerHTML = `<h1>${esc(doc.name || 'FitAI')}</h1><p class="muted">${sent ? 'Результати надіслано ✓ ' : ''}Нового тренування поки немає — воно з’явиться тут, щойно його надішлють.</p>${historyHtml(hist || {})}`;
+    return;
+  }
+  w = workout; w.ex.forEach((e) => e.s.forEach((s) => { s.ok = !!s.ok; }));
+  if (hist) { w.hist = hist.hist; w.rec = hist.rec; }
+  restore(); render();
+}
 
 // Замість системного меню iOS (де першими Пошта й Повідомлення) — одразу потрібні месенджери.
 function showSendSheet(url) {
@@ -214,6 +274,8 @@ function showResult(data, r) {
 window.addEventListener('hashchange', () => location.reload());
 
 (async () => {
+  const p = location.hash.match(/^#p=([A-Za-z0-9]{24,})/);
+  if (p) return openCloud(p[1]);
   const m = location.hash.match(/^#([wr])=([A-Za-z0-9_-]+)/);
   if (!m) {
     // Без посилання — показуємо збережену історію (якщо вже були тренування).
