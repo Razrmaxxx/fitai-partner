@@ -147,7 +147,9 @@ const dateTxt = (ms) => new Date(ms).toLocaleDateString('uk-UA', { day: 'numeric
 function historyHtml(h) {
   const hist = h.hist || [], rec = h.rec || [];
   if (!hist.length && !rec.length) return '';
-  progData = h.prog || [];
+  // Перший пункт — «Загальний прогрес»: обсяг (вага × повтори) за кожне тренування, від старих до нових.
+  const total = hist.length ? [{ n: 'Загальний прогрес', total: true, pts: [...hist].reverse().map((d) => ({ at: d.at, w: d.vol, sets: d.sets })) }] : [];
+  progData = total.concat(h.prog || []);
   return `
     ${progressHtml(progData)}
     <section class="tile">
@@ -183,7 +185,7 @@ function progressHtml(prog) {
     <section class="tile">
       <div class="label">Мій прогрес</div>
       <select id="prog-ex" aria-label="Вправа" style="width:100%;height:48px;border-radius:12px;background:var(--tile2);color:var(--text);border:1px solid var(--line);font-size:16px;padding:0 12px;margin:8px 0">
-        ${prog.map((p, i) => `<option value="${i}">${esc(p.n)} · ${p.pts.length} трен.</option>`).join('')}
+        ${prog.map((p, i) => `<option value="${i}">${esc(p.n)}${p.total ? ' (обсяг)' : ''} · ${p.pts.length} трен.</option>`).join('')}
       </select>
       <div id="prog-chart">${chartHtml(prog[0])}</div>
     </section>`;
@@ -192,7 +194,8 @@ function chartHtml(p) {
   const pts = p.pts, W = 320, H = 170, L = 40, R = 12, T = 12, B = 26;
   const vals = pts.map((x) => x.w);
   let lo = Math.min(...vals), hi = Math.max(...vals);
-  if (hi - lo < 4) { lo -= 2; hi += 2; }
+  const pad = Math.max(2, (hi - lo) * 0.1);
+  if (hi - lo < 4) { lo -= pad; hi += pad; }
   const x = (i) => (pts.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (pts.length - 1));
   const y = (v) => T + ((hi - v) * (H - T - B)) / (hi - lo);
   const grid = [hi, (hi + lo) / 2, lo].map((v) =>
@@ -206,11 +209,15 @@ function chartHtml(p) {
   const delta = Math.round((last.w - first.w) * 10) / 10;
   const top = (q) => `${q.w} кг${q.r ? ` × ${q.r}` : ''}`;
   const est = (q) => (q.e1rm ? ` (≈ ${Math.round(q.e1rm)} кг на 1 повтор*)` : '');
-  const summary = pts.length > 1
-    ? `${delta >= 0 ? '+' : ''}${delta} кг за ${pts.length} трен. · востаннє ${top(last)}${est(last)}`
-    : `Найважчий підхід: ${top(last)}${est(last)} — графік з'явиться після наступного тренування`;
+  const summary = p.total
+    ? (pts.length > 1
+      ? `${delta >= 0 ? '+' : ''}${delta} кг обсягу за ${pts.length} трен. · востаннє ${last.w} кг (${last.sets} підходів)`
+      : `Обсяг: ${last.w} кг (${last.sets} підходів) — графік з'явиться після наступного тренування`)
+    : (pts.length > 1
+      ? `${delta >= 0 ? '+' : ''}${delta} кг за ${pts.length} трен. · востаннє ${top(last)}${est(last)}`
+      : `Найважчий підхід: ${top(last)}${est(last)} — графік з'явиться після наступного тренування`);
   return `
-    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Найважчий підхід за тренування, кг: ${esc(p.n)}">
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${p.total ? 'Обсяг за тренування, кг' : 'Найважчий підхід за тренування, кг'}: ${esc(p.n)}">
       ${grid}
       <path d="${path}" fill="none" stroke="#C6FF00" stroke-width="2" stroke-linejoin="round"/>
       ${dots}
@@ -226,6 +233,7 @@ document.addEventListener('click', (ev) => {
   const dot = ev.target.closest && ev.target.closest('[data-pt]');
   if (!dot) return;
   const p = progData[+($('#prog-ex')?.value || 0)], q = p.pts[+dot.dataset.pt];
+  if (p.total) { $('#prog-cap').textContent = `${dateTxt(q.at)}: обсяг ${q.w} кг · ${q.sets} підходів`; return; }
   $('#prog-cap').textContent = `${dateTxt(q.at)}: найважчий підхід ${q.w} кг${q.r ? ` × ${q.r}` : ''}${q.e1rm ? ` (≈ ${Math.round(q.e1rm)} кг на 1 повтор*)` : ''}`;
 });
 
