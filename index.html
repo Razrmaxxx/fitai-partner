@@ -170,7 +170,8 @@ function historyHtml(h) {
     </section>
     <section class="tile">
       <div class="label">Мої рекорди</div>
-      ${rec.map((r) => `<div class="rec"><span class="rec-name">${esc(r.n)}</span><span class="rec-val">${r.w} кг × ${r.r}</span><span class="rec-date">${esc(dateTxt(r.at))}</span></div>`).join('')}
+      ${rec.map((r) => `<div class="rec"><span class="rec-name">${esc(r.n)}</span><span class="rec-val">${r.w} кг × ${r.r}</span><span class="rec-date">${esc(dateTxt(r.at))}${r.e1rm ? ` · ≈ ${Math.round(r.e1rm)} кг на 1 повтор*` : ''}</span></div>`).join('')}
+      <p class="note" style="margin:10px 0 0">* Орієнтовний максимум на 1 повтор — розрахунок за формулою Еплі з твого підходу, а не вага, яку ти піднімав.</p>
     </section>`;
 }
 
@@ -204,9 +205,10 @@ function chartHtml(p) {
   const first = pts[0], last = pts[pts.length - 1];
   const delta = Math.round((last.w - first.w) * 10) / 10;
   const top = (q) => `${q.w} кг${q.r ? ` × ${q.r}` : ''}`;
+  const est = (q) => (q.e1rm ? ` (≈ ${Math.round(q.e1rm)} кг на 1 повтор*)` : '');
   const summary = pts.length > 1
-    ? `${delta >= 0 ? '+' : ''}${delta} кг за ${pts.length} трен. · востаннє ${top(last)}`
-    : `Найважчий підхід: ${top(last)} — графік з'явиться після наступного тренування`;
+    ? `${delta >= 0 ? '+' : ''}${delta} кг за ${pts.length} трен. · востаннє ${top(last)}${est(last)}`
+    : `Найважчий підхід: ${top(last)}${est(last)} — графік з'явиться після наступного тренування`;
   return `
     <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Найважчий підхід за тренування, кг: ${esc(p.n)}">
       ${grid}
@@ -224,7 +226,7 @@ document.addEventListener('click', (ev) => {
   const dot = ev.target.closest && ev.target.closest('[data-pt]');
   if (!dot) return;
   const p = progData[+($('#prog-ex')?.value || 0)], q = p.pts[+dot.dataset.pt];
-  $('#prog-cap').textContent = `${dateTxt(q.at)}: найважчий підхід ${q.w} кг${q.r ? ` × ${q.r}` : ''}`;
+  $('#prog-cap').textContent = `${dateTxt(q.at)}: найважчий підхід ${q.w} кг${q.r ? ` × ${q.r}` : ''}${q.e1rm ? ` (≈ ${Math.round(q.e1rm)} кг на 1 повтор*)` : ''}`;
 });
 
 function updateDone() { $('#done').disabled = !w.ex.some((e) => e.s.some((s) => s.ok)); }
