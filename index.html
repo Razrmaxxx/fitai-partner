@@ -94,12 +94,14 @@ function render() {
     <h1>${esc(w.title || 'Тренування')}</h1>
     <p class="muted">${esc(w.name || '')}, ваги підібрані за твоїми минулими результатами. Зробив інакше — зміни цифру, потім ✓.</p>
     ${w.ex.map((e, i) => exHtml(e, i)).join('')}
-    <p class="note">Прогрес зберігається на цьому телефоні, тож сторінку можна закрити й відкрити знову.</p>`;
+    <p class="note">Прогрес зберігається на цьому телефоні, тож сторінку можна закрити й відкрити знову.</p>
+    ${historyHtml(w)}`;
   $('#bar').hidden = false;
   updateDone();
 }
 function exHtml(e, i) {
-  const timed = e.t !== 'STRENGTH';
+  // Тип може бути відсутній (старі посилання): тоді це силова вправа з вагою й повторами.
+  const timed = e.t === 'INTERVAL' || e.t === 'STRETCH';
   const rows = e.s.map((s, j) => `
     <div class="row ${timed ? 'timed' : ''}">
       <div class="num">${j + 1}</div>
@@ -109,9 +111,30 @@ function exHtml(e, i) {
            <label class="field"><input inputmode="numeric" aria-label="Повтори, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="r" value="${fmt(s.r)}"><span class="suffix">повт</span></label>`}
       <button class="check ${s.ok ? 'on' : ''}" aria-pressed="${!!s.ok}" aria-label="Підхід ${j + 1} виконано" data-ok="${i}:${j}">✓</button>
     </div>`).join('');
-  return `<section class="tile"><div class="ex-name">${esc(e.n)}</div>${rows}
+  const lastTxt = e.last && e.last.length ? 'Минулого разу: ' + e.last.map(setTxt).join(', ') : '';
+  const bestTxt = e.best ? `Рекорд ≈ ${e.best} кг на 1 повтор` : '';
+  const info = [lastTxt, bestTxt].filter(Boolean).join(' · ');
+  return `<section class="tile"><div class="ex-name">${esc(e.n)}</div>${info ? `<p class="note" style="margin:-6px 0 8px">${esc(info)}</p>` : ''}${rows}
     <button class="add" data-add="${i}">+ Підхід</button></section>`;
 }
+const setTxt = (s) => (s.d ? `${s.d} с` : `${s.w ?? '—'}×${s.r ?? 0}`);
+const dateTxt = (ms) => new Date(ms).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
+
+/** «Моя історія»: останні тренування й рекорди напарника (приходять у посиланні від FitAI). */
+function historyHtml(h) {
+  const hist = h.hist || [], rec = h.rec || [];
+  if (!hist.length && !rec.length) return '';
+  return `
+    <section class="tile">
+      <div class="label">Мої тренування</div>
+      ${hist.map((d) => `<p style="margin:8px 0"><b>${esc(dateTxt(d.at))}</b> · ${esc(d.title)}<br><span class="muted">${d.sets} підходів · ${d.vol} кг обсягу</span></p>`).join('')}
+    </section>
+    <section class="tile">
+      <div class="label">Мої рекорди</div>
+      ${rec.map((r) => `<p style="margin:8px 0"><b>${esc(r.n)}</b><br><span class="muted">${r.w} кг × ${r.r} · ≈ ${r.e1rm} кг на 1 повтор · ${esc(dateTxt(r.at))}</span></p>`).join('')}
+    </section>`;
+}
+
 function updateDone() { $('#done').disabled = !w.ex.some((e) => e.s.some((s) => s.ok)); }
 
 let timer = null;
@@ -192,12 +215,19 @@ window.addEventListener('hashchange', () => location.reload());
 
 (async () => {
   const m = location.hash.match(/^#([wr])=([A-Za-z0-9_-]+)/);
-  if (!m) { app.innerHTML = '<h1>FitAI</h1><p class="muted">Відкрий посилання на тренування, яке тобі надіслали.</p>'; return; }
+  if (!m) {
+    // Без посилання — показуємо збережену історію (якщо вже були тренування).
+    let saved = null; try { saved = JSON.parse(localStorage.getItem('fitai-history') || 'null'); } catch (e) {}
+    app.innerHTML = '<h1>FitAI</h1>' + (saved ? `<p class="muted">${esc(saved.name || '')}, твій прогрес станом на ${esc(dateTxt(saved.at))}</p>${historyHtml(saved)}`
+      : '<p class="muted">Відкрий посилання на тренування, яке тобі надіслали.</p>');
+    return;
+  }
   if (!('DecompressionStream' in window)) { app.innerHTML = '<p class="err">Онови iOS/браузер: потрібна підтримка DecompressionStream (iOS 16.4+).</p>'; return; }
   try {
     const obj = await unpack(m[2]);
     if (m[1] === 'r') return showResult(m[2], obj);
     w = obj; w.ex.forEach((e) => e.s.forEach((s) => { s.ok = !!s.ok; }));
+    try { localStorage.setItem('fitai-history', JSON.stringify({ name: w.name, at: w.at, hist: w.hist || [], rec: w.rec || [] })); } catch (e) {}
     restore(); render();
   } catch (e) {
     app.innerHTML = '<p class="err">Посилання пошкоджене — попроси надіслати ще раз.</p>';
