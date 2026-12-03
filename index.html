@@ -506,7 +506,28 @@ function showResult(data, r) {
 // Нове посилання у тій самій вкладці змінює лише «#» — перечитуємо сторінку.
 window.addEventListener('hashchange', () => location.reload());
 
+// Жарт від друга: «платний доступ». Показується один раз; «Оплатити» нічого не оплачує — просто відкриває сторінку.
+function premiumJoke() {
+  try { if (localStorage.getItem('fitai-joke-premium')) return; } catch (e) { return; }
+  const wall = document.createElement('div');
+  wall.style.cssText = 'position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;justify-content:center;padding:24px;text-align:center';
+  wall.innerHTML = `
+    <div style="font-size:56px">🔒</div>
+    <div class="label" style="margin-top:12px">FitAI Premium</div>
+    <h1 style="margin:8px 0">Доступ лише з підпискою</h1>
+    <p class="muted">Тренування, техніка, відео й прогрес відкриваються після оплати преміум-підписки.</p>
+    <div style="font-size:40px;font-weight:900;color:var(--lime);margin:16px 0 4px">6,99 €</div>
+    <p class="muted" style="margin:0 0 24px">на місяць</p>
+    <button class="primary" id="pay" style="flex:none;width:100%">Оплатити</button>`;
+  document.body.appendChild(wall);
+  wall.querySelector('#pay').onclick = () => {
+    try { localStorage.setItem('fitai-joke-premium', '1'); } catch (e) {}
+    wall.remove();
+  };
+}
+
 (async () => {
+  premiumJoke();
   const p = location.hash.match(/^#p=([A-Za-z0-9]{24,})/);
   if (p) return openCloud(p[1]);
   const m = location.hash.match(/^#([wr])=([A-Za-z0-9_-]+)/);
