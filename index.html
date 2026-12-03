@@ -69,8 +69,6 @@
   .rec-name { font-weight:700; }
   .rec-val { font-weight:800; font-variant-numeric:tabular-nums; text-align:right; }
   .rec-date { grid-column:1 / -1; color:var(--muted); font-size:13px; }
-  .banner { background:var(--tile2); border:1px solid var(--line); border-radius:16px; padding:12px 14px; margin:12px 0; }
-  .banner b { color:var(--lime); }
   .tools { display:flex; flex-wrap:wrap; gap:8px; margin:-4px 0 8px; }
   .tool { min-height:36px; padding:6px 12px; border-radius:18px; background:var(--tile2); color:var(--text); border:1px solid var(--line); font-size:14px; }
   details.how { background:var(--tile2); border-radius:12px; margin:0 0 10px; }
@@ -140,7 +138,6 @@ function render() {
     <div class="label">${esc(date)}</div>
     <h1>${esc(w.title || 'Тренування')}</h1>
     <p class="muted">${esc(w.name || '')}, ваги підібрані за твоїми минулими результатами. Зробив інакше — зміни цифру, потім ✓.</p>
-    ${w.note ? `<div class="banner">🦵 <b>${esc(w.note)}</b>${w.skip && w.skip.length ? `<div class="note" style="margin-top:4px">Замість: ${esc(w.skip.join(', '))}</div>` : ''}</div>` : ''}
     ${w.ex.map((e, i) => exHtml(e, i)).join('')}
     <p class="note">Прогрес зберігається на цьому телефоні, тож сторінку можна закрити й відкрити знову.</p>
     ${historyHtml(w)}`;
