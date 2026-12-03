@@ -12,7 +12,7 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   [hidden] { display:none !important; }
   body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
-         padding:16px 16px calc(120px + env(safe-area-inset-bottom)); max-width:640px; margin-inline:auto; }
+         padding:16px 16px calc(190px + env(safe-area-inset-bottom)); max-width:640px; margin-inline:auto; }
   h1 { font-size:30px; font-weight:900; margin:8px 0 2px; }
   .muted { color:var(--muted); }
   .label { font-size:11px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:var(--muted); }
@@ -28,9 +28,10 @@
   .suffix { position:absolute; right:10px; top:50%; transform:translateY(-50%); font-size:13px; color:var(--muted); pointer-events:none; }
   button { font:inherit; cursor:pointer; border:0; }
   .check { width:52px; height:52px; border-radius:50%; background:var(--tile2); color:var(--muted); font-size:22px; border:1px solid var(--line); }
-  .check.on { background:var(--lime); color:var(--on-lime); border-color:transparent; transform:scale(1); animation:pop .25s ease; }
+  .check.on { background:var(--lime); color:var(--on-lime); border-color:transparent; }
+  .check.pop { animation:pop .25s ease; }
   @keyframes pop { 0%{transform:scale(.8)} 70%{transform:scale(1.08)} 100%{transform:scale(1)} }
-  @media (prefers-reduced-motion: reduce) { .check.on { animation:none; } }
+  @media (prefers-reduced-motion: reduce) { .check.pop { animation:none; } }
   .add { background:none; color:var(--lime); padding:10px 4px; min-height:44px; }
   .bar { position:fixed; left:0; right:0; bottom:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--tile);
          display:flex; gap:10px; align-items:center; max-width:640px; margin-inline:auto; }
@@ -68,13 +69,38 @@
   .rec-name { font-weight:700; }
   .rec-val { font-weight:800; font-variant-numeric:tabular-nums; text-align:right; }
   .rec-date { grid-column:1 / -1; color:var(--muted); font-size:13px; }
+  .banner { background:var(--tile2); border:1px solid var(--line); border-radius:16px; padding:12px 14px; margin:12px 0; }
+  .banner b { color:var(--lime); }
+  .tools { display:flex; flex-wrap:wrap; gap:8px; margin:-4px 0 8px; }
+  .tool { min-height:36px; padding:6px 12px; border-radius:18px; background:var(--tile2); color:var(--text); border:1px solid var(--line); font-size:14px; }
+  details.how { background:var(--tile2); border-radius:12px; margin:0 0 10px; }
+  details.how summary { cursor:pointer; padding:10px 12px; font-weight:700; list-style:none; }
+  details.how summary::-webkit-details-marker { display:none; }
+  .how-body { padding:0 12px 12px; font-size:15px; }
+  .how-body ol, .how-body ul { margin:6px 0; padding-left:20px; }
+  .vid { display:block; padding:8px 0; border-top:1px solid var(--line); color:var(--text); text-decoration:none; }
+  .vid b { color:var(--lime); }
+  .rir { display:flex; align-items:center; gap:6px; margin:-2px 0 8px 36px; font-size:13px; color:var(--muted); }
+  .rir button { min-width:40px; min-height:32px; border-radius:16px; background:var(--tile2); color:var(--text); border:1px solid var(--line); }
+  .rir button.on { background:var(--lime); color:var(--on-lime); border-color:transparent; }
+  textarea.note-in { width:100%; min-height:60px; border-radius:12px; border:1px solid var(--line); background:var(--tile2); color:var(--text); font:inherit; padding:8px 10px; margin-bottom:8px; }
+  /* Таймер — окремим рядком над «Готово», щоб кнопка не стискалась. */
+  .bar { flex-wrap:wrap; }
+  .restbox { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; }
+  .restbox .rest { font-size:22px; }
+  .restbox button { min-width:44px; height:44px; border-radius:22px; background:var(--tile2); color:var(--text); border:1px solid var(--line); }
   .secondary { width:100%; height:48px; border-radius:24px; background:var(--tile2); color:var(--text); border:1px solid var(--line); margin-top:8px; }
 </style>
 </head>
 <body>
 <main id="app"><p class="muted">Завантаження…</p></main>
 <div class="bar" id="bar" hidden>
-  <div class="rest" id="rest" aria-live="polite"></div>
+  <div class="restbox" id="restbox" hidden>
+    <button id="rest-minus" aria-label="Мінус 15 секунд">−15</button>
+    <div class="rest" id="rest" aria-live="polite"></div>
+    <button id="rest-plus" aria-label="Плюс 15 секунд">+15</button>
+    <button id="rest-skip" aria-label="Пропустити відпочинок">✕</button>
+  </div>
   <button class="primary" id="done">Готово — надіслати</button>
 </div>
 <script>
@@ -114,6 +140,7 @@ function render() {
     <div class="label">${esc(date)}</div>
     <h1>${esc(w.title || 'Тренування')}</h1>
     <p class="muted">${esc(w.name || '')}, ваги підібрані за твоїми минулими результатами. Зробив інакше — зміни цифру, потім ✓.</p>
+    ${w.note ? `<div class="banner">🦵 <b>${esc(w.note)}</b>${w.skip && w.skip.length ? `<div class="note" style="margin-top:4px">Замість: ${esc(w.skip.join(', '))}</div>` : ''}</div>` : ''}
     ${w.ex.map((e, i) => exHtml(e, i)).join('')}
     <p class="note">Прогрес зберігається на цьому телефоні, тож сторінку можна закрити й відкрити знову.</p>
     ${historyHtml(w)}`;
@@ -131,16 +158,46 @@ function exHtml(e, i) {
         : `<label class="field"><input inputmode="decimal" aria-label="Вага, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="w" value="${fmt(s.w)}" placeholder="—"><span class="suffix">кг</span></label>
            <label class="field"><input inputmode="numeric" aria-label="Повтори, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="r" value="${fmt(s.r)}"><span class="suffix">повт</span></label>`}
       <button class="check ${s.ok ? 'on' : ''}" aria-pressed="${!!s.ok}" aria-label="Підхід ${j + 1} виконано" data-ok="${i}:${j}">✓</button>
-    </div>`).join('');
+    </div>${s.ok && !timed ? `
+    <div class="rir">Ще міг: ${[0, 1, 2, 3].map((q) => `<button class="${s.q === q ? 'on' : ''}" data-q="${i}:${j}:${q}" aria-label="Ще міг ${q === 3 ? '3 і більше' : q} повторів">${q === 0 ? '0' : q === 3 ? '3+' : q}</button>`).join('')}</div>` : ''}`).join('');
   const lastTxt = e.last && e.last.length ? 'Минулого разу: ' + e.last.map(setTxt).join(', ') : '';
   // Рекорд — реальний найкращий підхід (вага × повтори), а не розрахунковий максимум.
   const rec = ((w && w.rec) || []).find((r) => r.n === e.n);
   const bestTxt = rec ? `Рекорд: ${rec.w} кг × ${rec.r}` : '';
   const info = [lastTxt, bestTxt].filter(Boolean).join(' · ');
-  return `<section class="tile"><div class="ex-name">${esc(e.n)}</div>${info ? `<p class="note" style="margin:-6px 0 8px">${esc(info)}</p>` : ''}${rows}
+  const note = getNote(e.id);
+  const started = e.s.some((s) => s.ok);
+  const tools = [
+    `<button class="tool" data-note="${i}">✎ ${note ? 'Нотатка' : 'Додати нотатку'}</button>`,
+    e.alt && e.alt.length && !started ? `<button class="tool" data-swap="${i}">⇄ Замінити</button>` : '',
+    `<span class="tool" style="border:0;background:none;color:var(--muted)">⏱ відпочинок ${e.rest || 90} с</span>`,
+  ].join('');
+  return `<section class="tile"><div class="ex-name">${esc(e.n)}</div>${info ? `<p class="note" style="margin:-6px 0 8px">${esc(info)}</p>` : ''}
+    ${note ? `<p class="note" style="margin:-4px 0 8px;color:var(--lime)">📌 ${esc(note)}</p>` : ''}
+    <div class="tools">${tools}</div>
+    ${editingNote === i ? `<textarea class="note-in" data-note-in="${i}" placeholder="Напр.: сидіння на 4, ручки вузько">${esc(note)}</textarea>` : ''}
+    ${howHtml(e)}${rows}
     <button class="add" data-add="${i}">+ Підхід</button></section>`;
 }
-const setTxt = (s) => (s.d ? `${s.d} с` : `${s.w ?? '—'}×${s.r ?? 0}`);
+const setTxt = (s) => (s.d ? `${s.d} с` : `${s.w ?? '—'}×${s.r ?? 0}`) + (s.q != null ? ` (+${s.q})` : '');
+
+/** «Як виконувати»: м'язи, кроки, помилки, порада й відео з акцентом — згорнуто, щоб не заважати під час підходів. */
+function howHtml(e) {
+  if (!e.how && !(e.vid && e.vid.length)) return '';
+  const h = e.how;
+  const vids = (e.vid || []).map((v) => `<a class="vid" href="${esc(v.u)}" target="_blank" rel="noopener">▶ <b>${esc(v.l)}</b>${v.c ? ` — ${esc(v.c)}` : ''}</a>`).join('');
+  return `<details class="how"><summary>Як виконувати ›</summary><div class="how-body">
+    ${h ? `<div class="muted">${esc(h.m)}</div><ol>${h.st.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+      ${h.mi && h.mi.length ? `<div class="label" style="margin-top:6px">Помилки</div><ul>${h.mi.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${h.tip ? `<p style="color:var(--lime);margin:6px 0">💡 ${esc(h.tip)}</p>` : ''}` : ''}
+    ${vids ? `<div class="label" style="margin-top:8px">Відео з акцентом (Instagram, гортай до номера слайду)</div>${vids}` : ''}
+  </div></details>`;
+}
+
+// Нотатки до вправ — лише на цьому телефоні (для нього самого: налаштування тренажера тощо).
+let editingNote = -1;
+const getNote = (id) => { try { return localStorage.getItem('fitai-note-' + id) || ''; } catch (e) { return ''; } };
+const setNote = (id, t) => { try { t ? localStorage.setItem('fitai-note-' + id, t) : localStorage.removeItem('fitai-note-' + id); } catch (e) {} };
 const dateTxt = (ms) => new Date(ms).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
 
 /** «Моя історія»: прогрес, тренування (розгортаються на дотик) і рекорди напарника. */
@@ -239,26 +296,59 @@ document.addEventListener('click', (ev) => {
 
 function updateDone() { $('#done').disabled = !w.ex.some((e) => e.s.some((s) => s.ok)); }
 
-let timer = null;
-function startRest(sec) {
-  clearInterval(timer); let left = sec;
-  const tick = () => { $('#rest').textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : ''; if (left-- <= 0) { clearInterval(timer); navigator.vibrate?.(400); } };
-  tick(); timer = setInterval(tick, 1000);
+// Таймер відпочинку: −15 / +15 / пропустити; наприкінці — звук (на iPhone вібрації в браузері немає) і екран не гасне.
+let timer = null; let restEnd = 0; let audio = null; let wake = null;
+function beep() {
+  try {
+    const o = audio.createOscillator(); const g = audio.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
+    g.gain.setValueAtTime(0.25, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.6);
+    o.start(); o.stop(audio.currentTime + 0.6);
+  } catch (e) {}
+  navigator.vibrate?.(400);
 }
+function stopRest() { clearInterval(timer); $('#restbox').hidden = true; }
+function startRest(sec) {
+  // AudioContext можна створити лише після дотику — ✓ і є дотиком.
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume?.(); } catch (e) {}
+  try { if (!wake && navigator.wakeLock) navigator.wakeLock.request('screen').then((l) => { wake = l; l.addEventListener('release', () => { wake = null; }); }).catch(() => {}); } catch (e) {}
+  clearInterval(timer); restEnd = Date.now() + sec * 1000; $('#restbox').hidden = false;
+  const tick = () => {
+    const left = Math.round((restEnd - Date.now()) / 1000);
+    $('#rest').textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '0:00';
+    if (left <= 0) { clearInterval(timer); beep(); setTimeout(() => { $('#restbox').hidden = true; }, 3000); }
+  };
+  tick(); timer = setInterval(tick, 500);
+}
+$('#rest-minus').addEventListener('click', () => { restEnd -= 15000; });
+$('#rest-plus').addEventListener('click', () => { restEnd += 15000; });
+$('#rest-skip').addEventListener('click', stopRest);
+// Повернувся на сторінку — знову тримаємо екран увімкненим.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !$('#restbox').hidden && navigator.wakeLock && !wake) navigator.wakeLock.request('screen').then((l) => { wake = l; }).catch(() => {}); });
 
 app.addEventListener('input', (ev) => {
-  const t = ev.target; if (!t.dataset.k) return;
+  const t = ev.target;
+  if (t.dataset.noteIn != null) { setNote(w.ex[t.dataset.noteIn].id, t.value.trim()); return; }
+  if (!t.dataset.k) return;
   const s = w.ex[t.dataset.i].s[t.dataset.j];
   s[t.dataset.k] = t.dataset.k === 'w' ? num(t.value) : (parseInt(t.value, 10) || null);
   save();
 });
 app.addEventListener('click', (ev) => {
   const ok = ev.target.closest('[data-ok]'); const add = ev.target.closest('[data-add]');
+  const q = ev.target.closest('[data-q]'); const noteBtn = ev.target.closest('[data-note]'); const swap = ev.target.closest('[data-swap]');
+  if (q) {
+    const [i, j, v] = q.dataset.q.split(':').map(Number); const s = w.ex[i].s[j];
+    s.q = s.q === v ? null : v; save(); render(); return;
+  }
+  if (noteBtn) { const i = Number(noteBtn.dataset.note); editingNote = editingNote === i ? -1 : i; render(); if (editingNote === i) $(`[data-note-in="${i}"]`)?.focus(); return; }
+  if (swap) { showSwap(Number(swap.dataset.swap)); return; }
   if (ok) {
     const [i, j] = ok.dataset.ok.split(':').map(Number); const s = w.ex[i].s[j];
     s.ok = !s.ok; ok.classList.toggle('on', s.ok); ok.setAttribute('aria-pressed', s.ok);
     if (s.ok) startRest(w.ex[i].rest || 90);
-    save(); updateDone();
+    save(); updateDone(); render(); // показати «Ще міг» під підходом
+    if (s.ok) $(`[data-ok="${i}:${j}"]`)?.classList.add('pop');
   } else if (add) {
     const e = w.ex[add.dataset.add]; const last = e.s[e.s.length - 1] || {};
     e.s.push({ w: last.w ?? null, r: last.r ?? null, d: last.d ?? null, ok: false }); save(); render();
@@ -266,7 +356,7 @@ app.addEventListener('click', (ev) => {
 });
 
 $('#done').addEventListener('click', async () => {
-  const result = { v: 1, id: w.id, at: Date.now(), ex: w.ex.map((e) => ({ id: e.id, n: e.n, t: e.t, rest: e.rest, s: e.s.map((s) => ({ w: s.w ?? undefined, r: s.r ?? undefined, d: s.d ?? undefined, ok: !!s.ok })) })) };
+  const result = { v: 1, id: w.id, at: Date.now(), ex: w.ex.map((e) => ({ id: e.id, n: e.n, t: e.t, rest: e.rest, s: e.s.map((s) => ({ w: s.w ?? undefined, r: s.r ?? undefined, d: s.d ?? undefined, ok: !!s.ok, q: s.q ?? undefined })) })) };
   if (cloudKey) {
     // Постійне посилання: результат іде в хмару, FitAI забере його сам.
     $('#done').disabled = true;
@@ -282,6 +372,25 @@ $('#done').addEventListener('click', async () => {
   const url = location.origin + location.pathname + '#r=' + (await pack(result));
   showSendSheet(url);
 });
+
+/** Заміна вправи, якщо тренажер зайнятий: заміни теж без ніг і зі своїми підходами. */
+function showSwap(i) {
+  const e = w.ex[i];
+  const sheet = document.createElement('div'); sheet.className = 'sheet';
+  sheet.innerHTML = `<div class="sheet-body"><h2>Замість «${esc(e.n)}»</h2>
+    ${e.alt.map((a, k) => `<button class="app" data-pick="${k}">${esc(a.n)}</button>`).join('')}
+    <button class="secondary" data-close>Скасувати</button></div>`;
+  sheet.addEventListener('click', (ev) => {
+    const pick = ev.target.closest('[data-pick]');
+    if (pick) {
+      const a = e.alt[Number(pick.dataset.pick)];
+      // Решта замін лишається: можна передумати. Колишня вправа стає однією з замін.
+      w.ex[i] = { ...a, rest: e.rest, alt: [{ ...e, alt: undefined }, ...e.alt.filter((x) => x.id !== a.id)] };
+      save(); render(); sheet.remove();
+    } else if (ev.target === sheet || ev.target.closest('[data-close]')) sheet.remove();
+  });
+  document.body.appendChild(sheet);
+}
 
 // ---- Хмара (Firebase Firestore, REST) для постійного посилання #p=<ключ> ----
 const FIREBASE = { projectId: 'fitai-partner', apiKey: 'AIzaSyBVyuwqizfkmJ7bgyq4TZJyOI6j7znlwMk' };
