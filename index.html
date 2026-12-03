@@ -129,7 +129,28 @@ const num = (v) => { const x = parseFloat(String(v).replace(',', '.')); return i
 
 let w = null; // тренування
 const key = () => 'fitai-' + w.id;
-function save() { try { localStorage.setItem(key(), JSON.stringify(w.ex)); } catch (e) {} }
+function save() { try { localStorage.setItem(key(), JSON.stringify(w.ex)); } catch (e) {} autoSync(); }
+
+// Автовідправка: з постійним посиланням кожен ✓ сам іде в хмару (за 2 с), тож «Готово» можна й забути —
+// FitAI закриє тренування сам через 2 год без нових підходів.
+let syncT = null; let syncedAt = 0;
+const buildResult = (done) => ({ v: 1, id: w.id, at: Date.now(), done, ex: w.ex.map((e) => ({ id: e.id, n: e.n, t: e.t, rest: e.rest, s: e.s.map((s) => ({ w: s.w ?? undefined, r: s.r ?? undefined, d: s.d ?? undefined, ok: !!s.ok, q: s.q ?? undefined })) })) });
+const hasDone = () => w && w.ex.some((e) => e.s.some((s) => s.ok));
+function autoSync() {
+  if (!cloudKey || !hasDone()) return;
+  clearTimeout(syncT); syncT = setTimeout(pushDraft, 2000);
+}
+async function pushDraft() {
+  clearTimeout(syncT); syncT = null;
+  if (!cloudKey || !hasDone()) return;
+  try {
+    await cloudWrite(cloudKey, { result: JSON.stringify(buildResult(false)) });
+    syncedAt = Date.now(); const el = $('#sync'); if (el) el.textContent = syncText();
+  } catch (e) { /* немає інтернету — спробуємо з наступним підходом */ }
+}
+const syncText = () => syncedAt ? `☁ Збережено автоматично о ${new Date(syncedAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' })}` : '';
+// Закрив вкладку чи заблокував телефон — дописуємо одразу.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && syncT) pushDraft(); });
 function restore() { try { const s = localStorage.getItem(key()); if (s) w.ex = JSON.parse(s); } catch (e) {} }
 
 function render() {
@@ -139,7 +160,8 @@ function render() {
     <h1>${esc(w.title || 'Тренування')}</h1>
     <p class="muted">${esc(w.name || '')}, ваги підібрані за твоїми минулими результатами. Зробив інакше — зміни цифру, потім ✓.</p>
     ${w.ex.map((e, i) => exHtml(e, i)).join('')}
-    <p class="note">Прогрес зберігається на цьому телефоні, тож сторінку можна закрити й відкрити знову.</p>
+    <p class="note">${cloudKey ? 'Кожен ✓ сам зберігається й надсилається — «Готово» лише завершує тренування.' : 'Прогрес зберігається на цьому телефоні, тож сторінку можна закрити й відкрити знову.'}</p>
+    <p class="note" id="sync">${syncText()}</p>
     ${historyHtml(w)}`;
   $('#bar').hidden = false;
   updateDone();
@@ -353,7 +375,8 @@ app.addEventListener('click', (ev) => {
 });
 
 $('#done').addEventListener('click', async () => {
-  const result = { v: 1, id: w.id, at: Date.now(), ex: w.ex.map((e) => ({ id: e.id, n: e.n, t: e.t, rest: e.rest, s: e.s.map((s) => ({ w: s.w ?? undefined, r: s.r ?? undefined, d: s.d ?? undefined, ok: !!s.ok, q: s.q ?? undefined })) })) };
+  clearTimeout(syncT); syncT = null;
+  const result = buildResult(true);
   if (cloudKey) {
     // Постійне посилання: результат іде в хмару, FitAI забере його сам.
     $('#done').disabled = true;
@@ -404,7 +427,7 @@ async function cloudRead(key) {
 }
 async function cloudWrite(key, values) {
   const body = { fields: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { stringValue: v }])) };
-  const res = await fetch(docUrl(key, Object.keys(values)), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await fetch(docUrl(key, Object.keys(values)), { method: 'PATCH', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error('write ' + res.status);
 }
 function showSent() {
@@ -426,7 +449,9 @@ async function openCloud(key) {
   const hist = doc.history ? JSON.parse(doc.history) : null;
   if (hist) try { localStorage.setItem('fitai-history', JSON.stringify(hist)); } catch (e) {}
   const workout = doc.workout ? JSON.parse(doc.workout) : null;
-  const sent = workout && (localStorage.getItem('fitai-sent-' + workout.id) === '1' || (doc.result || '').includes(`"id":"${workout.id}"`));
+  let res = null; try { res = doc.result ? JSON.parse(doc.result) : null; } catch (e) {}
+  // Чернетка (done: false) — тренування ще триває, тож сторінку не закриваємо.
+  const sent = workout && (localStorage.getItem('fitai-sent-' + workout.id) === '1' || (res && res.id === workout.id && res.done !== false));
   if (!workout || sent) {
     $('#bar').hidden = true;
     app.innerHTML = `<h1>${esc(doc.name || 'FitAI')}</h1><p class="muted">${sent ? 'Результати надіслано ✓ ' : ''}Нового тренування поки немає — воно з’явиться тут, щойно його надішлють.</p>${historyHtml(hist || {})}`;
