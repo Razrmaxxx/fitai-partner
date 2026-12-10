@@ -186,7 +186,10 @@ function exHtml(e, i) {
   const info = [lastTxt, bestTxt].filter(Boolean).join(' · ');
   const note = getNote(e.id);
   const started = e.s.some((s) => s.ok);
+  // Відео — на видноті: добірка з акцентом (Instagram), а де її немає — пошук на YouTube.
+  const video = (e.vid && e.vid[0] && e.vid[0].u) || 'https://www.youtube.com/results?search_query=' + encodeURIComponent(e.n + ' техніка виконання');
   const tools = [
+    `<a class="tool" href="${esc(video)}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;color:var(--lime)">▶ Відео</a>`,
     `<button class="tool" data-note="${i}">✎ ${note ? 'Нотатка' : 'Додати нотатку'}</button>`,
     e.alt && e.alt.length && !started ? `<button class="tool" data-swap="${i}">⇄ Замінити</button>` : '',
     `<span class="tool" style="border:0;background:none;color:var(--muted)">⏱ відпочинок ${e.rest || 90} с</span>`,
@@ -195,7 +198,7 @@ function exHtml(e, i) {
     ${note ? `<p class="note" style="margin:-4px 0 8px;color:var(--lime)">📌 ${esc(note)}</p>` : ''}
     <div class="tools">${tools}</div>
     ${editingNote === i ? `<textarea class="note-in" data-note-in="${i}" placeholder="Напр.: сидіння на 4, ручки вузько">${esc(note)}</textarea>` : ''}
-    ${howHtml(e)}${rows}
+    ${howHtml(e)}${e.one ? '<p class="note" style="margin:6px 0;color:var(--lime)">Вага однієї гантелі</p>' : ''}${rows}
     <button class="add" data-add="${i}">+ Підхід</button></section>`;
 }
 const setTxt = (s) => (s.d ? `${s.d} с` : `${s.w ?? '—'}×${s.r ?? 0}`) + (s.q != null ? ` (+${s.q})` : '');
@@ -205,7 +208,7 @@ function howHtml(e) {
   if (!e.how && !(e.vid && e.vid.length)) return '';
   const h = e.how;
   const vids = (e.vid || []).map((v) => `<a class="vid" href="${esc(v.u)}" target="_blank" rel="noopener">▶ <b>${esc(v.l)}</b>${v.c ? ` — ${esc(v.c)}` : ''}</a>`).join('');
-  return `<details class="how"><summary>Як виконувати ›</summary><div class="how-body">
+  return `<details class="how"><summary>📖 Як виконувати ›</summary><div class="how-body">
     ${h ? `<div class="muted">${esc(h.m)}</div><ol>${h.st.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
       ${h.mi && h.mi.length ? `<div class="label" style="margin-top:6px">Помилки</div><ul>${h.mi.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${h.tip ? `<p style="color:var(--lime);margin:6px 0">💡 ${esc(h.tip)}</p>` : ''}` : ''}
