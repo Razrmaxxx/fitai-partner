@@ -89,6 +89,7 @@
   .restbox button { min-width:44px; height:44px; border-radius:22px; background:var(--tile2); color:var(--text); border:1px solid var(--line); }
   .secondary { width:100%; height:48px; border-radius:24px; background:var(--tile2); color:var(--text); border:1px solid var(--line); margin-top:8px; }
   /* Чат із тренером: на весь екран над клавіатурою (висоту задає visualViewport). */
+  .coach-btn[hidden] { display:none; }
   .coach-btn { width:56px; height:56px; flex:none; border-radius:28px; background:var(--tile2); border:1px solid var(--line); font-size:24px; }
   .coach { position:fixed; left:0; right:0; top:0; height:100dvh; z-index:15; background:var(--bg); display:flex; flex-direction:column; max-width:640px; margin-inline:auto; }
   .coach-head { display:flex; align-items:center; padding:calc(8px + env(safe-area-inset-top)) 8px 8px 16px; }
@@ -104,8 +105,6 @@
   .coach-in button { width:48px; height:48px; flex:none; border-radius:24px; background:var(--lime); color:var(--on-lime); font-size:20px; font-weight:800; }
   .coach-in button[disabled] { opacity:.4; }
   .coach-legal { font-size:11px; color:var(--muted); text-align:center; padding:0 16px 4px; }
-  .coach-legal a { color:inherit; }
-  .grecaptcha-badge { visibility:hidden; } /* замість значка — текст у чаті (так дозволяє Google) */
 </style>
 </head>
 <body>
@@ -183,6 +182,7 @@ function render() {
     <p class="note" id="sync">${syncText()}</p>
     ${historyHtml(w)}`;
   $('#bar').hidden = false;
+  $('#bar [data-coach]').hidden = !cloudKey; // сервер тренера впізнає лише постійне посилання
   updateDone();
 }
 function exHtml(e, i) {
@@ -525,49 +525,32 @@ function showResult(data, r) {
 // Нове посилання у тій самій вкладці змінює лише «#» — перечитуємо сторінку.
 window.addEventListener('hashchange', () => location.reload());
 
-// ---- AI-тренер: Gemini через Firebase AI Logic. Ключа Gemini на сторінці немає; від ботів захищає App Check (reCAPTCHA). ----
-const FB_APP = { apiKey: FIREBASE.apiKey, projectId: FIREBASE.projectId, appId: '1:143547872616:web:2a58a7d0d018ed739752dd' };
-const RECAPTCHA_KEY = '6LepzUQuAAAAABjuA5fUpTgDJlC7aSHinDaHBieP'; // публічний ключ сайту
-const COACH_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']; // друга — коли перша недоступна чи вичерпано ліміт
-const coachLog = []; // {role: 'user' | 'model', text}; живе, поки відкрита сторінка
+// ---- AI-тренер: Claude через власний сервер (partner-coach/worker.js). Ключа Claude на сторінці немає. ----
+const COACH_URL = 'https://fitai-coach.smetua91.workers.dev';
+const coachLog = []; // {role: 'user' | 'assistant', content}; живе, поки відкрита сторінка
 let coachBusy = false;
-let coachSdk = null;
 
-/** Завантажується лише коли вперше щось запитали. */
-function loadCoach() {
-  coachSdk = coachSdk || (async () => {
-    const v = 'https://www.gstatic.com/firebasejs/13.5.0/firebase-';
-    const [{ initializeApp }, ac, ai] = await Promise.all([import(v + 'app.js'), import(v + 'app-check.js'), import(v + 'ai.js')]);
-    const fb = initializeApp(FB_APP);
-    ac.initializeAppCheck(fb, { provider: new ac.ReCaptchaEnterpriseProvider(RECAPTCHA_KEY), isTokenAutoRefreshEnabled: true });
-    const svc = ai.getAI(fb, { backend: new ai.GoogleAIBackend() });
-    return (model, systemInstruction) => ai.getGenerativeModel(svc, { model, systemInstruction });
-  })().catch((e) => { coachSdk = null; throw e; });
-  return coachSdk;
-}
-
-function coachRules() {
+function coachContext() {
   const ex = ((w && w.ex) || []).map((e, i) => `${i + 1}. ${e.n}${e.one ? ' (вага — однієї гантелі)' : ''}: ` +
     e.s.map((s) => setTxt(s) + (s.ok ? ' ✓' : '')).join(', ') +
     (e.last && e.last.length ? `; минулого разу: ${e.last.map(setTxt).join(', ')}` : '') +
     (e.alt && e.alt.length ? `; заміни: ${e.alt.map((a) => a.n).join(', ')}` : '')).join('\n');
-  return `Ти тренер у залі. Відповідай українською, коротко й просто: 2–5 речень, без markdown. Людина зараз між підходами.
-Став конкретику: вага, повтори, положення тіла, типова помилка. Не вигадуй, чого не знаєш; про незрозуміле — перепитай.
-Якщо треба замінити вправу, спершу пропонуй зі списку «заміни».
-Вправ на ноги не пропонуй і не обговорюй: для них є окрема програма від фахівця, з питаннями про них — до нього.
-Різкий біль, запаморочення чи оніміння — порадь припинити вправу й звернутись до лікаря; діагнозів не став.
-Говори лише про тренування, відновлення й харчування.
-Сьогоднішнє тренування (✓ — уже зроблено):\n${ex || 'поки немає'}`;
+  // І останні тренування з рекордами: питати можна й поза залом.
+  let hist = {}; try { hist = JSON.parse(localStorage.getItem('fitai-history') || '{}') || {}; } catch (e) {}
+  const past = JSON.stringify({ hist: (hist.hist || []).slice(0, 5), rec: (hist.rec || []).slice(0, 12) }).slice(0, 6000);
+  return `Сьогодні: ${new Date().toLocaleDateString('uk-UA')}
+Поточне тренування (✓ — уже зроблено):\n${ex || 'немає'}
+
+Минулі тренування й рекорди (JSON: n — вправа, w — кг, r — повтори, d — секунди, at — дата в мс):\n${past}`;
 }
 
 async function askCoach(text) {
-  const history = coachLog.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
-  const model = await loadCoach();
-  let err;
-  for (const name of COACH_MODELS) {
-    try { return (await model(name, coachRules()).startChat({ history }).sendMessage(text)).response.text().trim(); } catch (e) { err = e; }
-  }
-  throw err;
+  const res = await fetch(COACH_URL, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: cloudKey, context: coachContext(), messages: [...coachLog, { role: 'user', content: text }].slice(-21) }),
+  });
+  if (!res.ok) throw new Error('coach ' + res.status);
+  return (await res.json()).text;
 }
 
 function openCoach() {
@@ -579,13 +562,13 @@ function openCoach() {
     <div class="coach-log" aria-live="polite"></div>
     <div class="coach-hints">${['Як правильно робити?', 'Тренажер зайнятий, чим замінити?', 'Важко, що з вагою?', 'Скільки відпочивати?'].map((h) => `<button class="tool">${h}</button>`).join('')}</div>
     <div class="coach-in"><textarea rows="1" placeholder="Запитай тренера…" aria-label="Запитання"></textarea><button data-send aria-label="Надіслати">➤</button></div>
-    <div class="coach-legal">Відповідає AI, може помилятись. Захист reCAPTCHA: <a href="https://policies.google.com/privacy">приватність</a>, <a href="https://policies.google.com/terms">умови</a> Google</div>`;
+    <div class="coach-legal">Відповідає AI (Claude), може помилятись</div>`;
   document.body.appendChild(box);
   const log = box.querySelector('.coach-log'); const input = box.querySelector('textarea'); const send = box.querySelector('[data-send]');
   let failed = '';
   const draw = () => {
-    const rows = coachLog.map((m) => [m.role === 'user', m.text]);
-    if (!rows.length) rows.push([false, 'Питай про техніку, вагу чи заміну вправи. Твоє тренування я бачу.']);
+    const rows = coachLog.map((m) => [m.role === 'user', m.content]);
+    if (!rows.length) rows.push([false, 'Питай про техніку, вагу, заміну вправи чи відновлення. Твої тренування я бачу.']);
     if (coachBusy) rows.push([false, 'Думаю…']);
     if (failed) rows.push([false, failed]);
     log.innerHTML = rows.map(([me, t]) => `<div class="msg${me ? ' me' : ''}">${esc(t)}</div>`).join('');
@@ -594,10 +577,10 @@ function openCoach() {
   const ask = async (raw) => {
     const text = raw.trim(); if (!text || coachBusy) return;
     coachBusy = true; failed = ''; input.value = '';
-    const pending = { role: 'user', text };
+    const pending = { role: 'user', content: text };
     const answer = askCoach(text); // історія — без цього запитання
     coachLog.push(pending); draw();
-    try { coachLog.push({ role: 'model', text: (await answer) || 'Не зрозумів, спитай інакше.' }); } catch (e) {
+    try { coachLog.push({ role: 'assistant', content: (await answer) || 'Не зрозумів, спитай інакше.' }); } catch (e) {
       console.error('coach', e);
       coachLog.pop(); input.value = text;
       failed = navigator.onLine === false ? 'Немає інтернету. Спробуй, коли з’явиться зв’язок.' : 'Зараз не виходить відповісти. Спробуй за хвилину.';
