@@ -88,6 +88,24 @@
   .restbox .rest { font-size:22px; }
   .restbox button { min-width:44px; height:44px; border-radius:22px; background:var(--tile2); color:var(--text); border:1px solid var(--line); }
   .secondary { width:100%; height:48px; border-radius:24px; background:var(--tile2); color:var(--text); border:1px solid var(--line); margin-top:8px; }
+  /* Чат із тренером: на весь екран над клавіатурою (висоту задає visualViewport). */
+  .coach-btn { width:56px; height:56px; flex:none; border-radius:28px; background:var(--tile2); border:1px solid var(--line); font-size:24px; }
+  .coach { position:fixed; left:0; right:0; top:0; height:100dvh; z-index:15; background:var(--bg); display:flex; flex-direction:column; max-width:640px; margin-inline:auto; }
+  .coach-head { display:flex; align-items:center; padding:calc(8px + env(safe-area-inset-top)) 8px 8px 16px; }
+  .coach-head h2 { flex:1; margin:0; font-size:20px; }
+  .coach-head button { width:48px; height:48px; background:none; color:var(--text); font-size:20px; }
+  .coach-log { flex:1; overflow-y:auto; padding:8px 16px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:86%; padding:10px 14px; border-radius:18px; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--tile2); align-self:flex-start; }
+  .msg.me { background:var(--lime); color:var(--on-lime); align-self:flex-end; }
+  .coach-hints { display:flex; gap:8px; overflow-x:auto; padding:8px 16px; }
+  .coach-hints .tool { flex:none; }
+  .coach-in { display:flex; gap:8px; align-items:flex-end; padding:8px 16px calc(8px + env(safe-area-inset-bottom)); }
+  .coach-in textarea { flex:1; min-height:48px; max-height:120px; border-radius:24px; border:1px solid var(--line); background:var(--tile2); color:var(--text); font:inherit; font-size:16px; padding:12px 16px; resize:none; }
+  .coach-in button { width:48px; height:48px; flex:none; border-radius:24px; background:var(--lime); color:var(--on-lime); font-size:20px; font-weight:800; }
+  .coach-in button[disabled] { opacity:.4; }
+  .coach-legal { font-size:11px; color:var(--muted); text-align:center; padding:0 16px 4px; }
+  .coach-legal a { color:inherit; }
+  .grecaptcha-badge { visibility:hidden; } /* замість значка — текст у чаті (так дозволяє Google) */
 </style>
 </head>
 <body>
@@ -99,6 +117,7 @@
     <button id="rest-plus" aria-label="Плюс 15 секунд">+15</button>
     <button id="rest-skip" aria-label="Пропустити відпочинок">✕</button>
   </div>
+  <button class="coach-btn" data-coach aria-label="Запитати тренера">💬</button>
   <button class="primary" id="done">Готово — надіслати</button>
 </div>
 <script>
@@ -433,7 +452,7 @@ async function cloudWrite(key, values) {
 function showSent() {
   $('#bar').hidden = true;
   const h = JSON.parse(localStorage.getItem('fitai-history') || 'null') || {};
-  app.innerHTML = `<h1>Надіслано ✓</h1><p class="muted">Результати вже в хмарі. Наступне тренування з'явиться тут, за цим самим посиланням.</p>${historyHtml(h)}`;
+  app.innerHTML = `<h1>Надіслано ✓</h1><p class="muted">Результати вже в хмарі. Наступне тренування з'явиться тут, за цим самим посиланням.</p><button class="secondary" data-coach>💬 Запитати тренера</button>${historyHtml(h)}`;
 }
 async function openCloud(key) {
   cloudKey = key;
@@ -454,7 +473,7 @@ async function openCloud(key) {
   const sent = workout && (localStorage.getItem('fitai-sent-' + workout.id) === '1' || (res && res.id === workout.id && res.done !== false));
   if (!workout || sent) {
     $('#bar').hidden = true;
-    app.innerHTML = `<h1>${esc(doc.name || 'FitAI')}</h1><p class="muted">${sent ? 'Результати надіслано ✓ ' : ''}Нового тренування поки немає — воно з’явиться тут, щойно його надішлють.</p>${historyHtml(hist || {})}`;
+    app.innerHTML = `<h1>${esc(doc.name || 'FitAI')}</h1><p class="muted">${sent ? 'Результати надіслано ✓ ' : ''}Нового тренування поки немає — воно з’явиться тут, щойно його надішлють.</p><button class="secondary" data-coach>💬 Запитати тренера</button>${historyHtml(hist || {})}`;
     return;
   }
   w = workout; w.ex.forEach((e) => e.s.forEach((s) => { s.ok = !!s.ok; }));
@@ -505,6 +524,106 @@ function showResult(data, r) {
 
 // Нове посилання у тій самій вкладці змінює лише «#» — перечитуємо сторінку.
 window.addEventListener('hashchange', () => location.reload());
+
+// ---- AI-тренер: Gemini через Firebase AI Logic. Ключа Gemini на сторінці немає; від ботів захищає App Check (reCAPTCHA). ----
+const FB_APP = { apiKey: FIREBASE.apiKey, projectId: FIREBASE.projectId, appId: '1:143547872616:web:2a58a7d0d018ed739752dd' };
+const RECAPTCHA_KEY = '6LepzUQuAAAAABjuA5fUpTgDJlC7aSHinDaHBieP'; // публічний ключ сайту
+const COACH_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']; // друга — коли перша недоступна чи вичерпано ліміт
+const coachLog = []; // {role: 'user' | 'model', text}; живе, поки відкрита сторінка
+let coachBusy = false;
+let coachSdk = null;
+
+/** Завантажується лише коли вперше щось запитали. */
+function loadCoach() {
+  coachSdk = coachSdk || (async () => {
+    const v = 'https://www.gstatic.com/firebasejs/13.5.0/firebase-';
+    const [{ initializeApp }, ac, ai] = await Promise.all([import(v + 'app.js'), import(v + 'app-check.js'), import(v + 'ai.js')]);
+    const fb = initializeApp(FB_APP);
+    ac.initializeAppCheck(fb, { provider: new ac.ReCaptchaEnterpriseProvider(RECAPTCHA_KEY), isTokenAutoRefreshEnabled: true });
+    const svc = ai.getAI(fb, { backend: new ai.GoogleAIBackend() });
+    return (model, systemInstruction) => ai.getGenerativeModel(svc, { model, systemInstruction });
+  })().catch((e) => { coachSdk = null; throw e; });
+  return coachSdk;
+}
+
+function coachRules() {
+  const ex = ((w && w.ex) || []).map((e, i) => `${i + 1}. ${e.n}${e.one ? ' (вага — однієї гантелі)' : ''}: ` +
+    e.s.map((s) => setTxt(s) + (s.ok ? ' ✓' : '')).join(', ') +
+    (e.last && e.last.length ? `; минулого разу: ${e.last.map(setTxt).join(', ')}` : '') +
+    (e.alt && e.alt.length ? `; заміни: ${e.alt.map((a) => a.n).join(', ')}` : '')).join('\n');
+  return `Ти тренер у залі. Відповідай українською, коротко й просто: 2–5 речень, без markdown. Людина зараз між підходами.
+Став конкретику: вага, повтори, положення тіла, типова помилка. Не вигадуй, чого не знаєш; про незрозуміле — перепитай.
+Якщо треба замінити вправу, спершу пропонуй зі списку «заміни».
+Вправ на ноги не пропонуй і не обговорюй: для них є окрема програма від фахівця, з питаннями про них — до нього.
+Різкий біль, запаморочення чи оніміння — порадь припинити вправу й звернутись до лікаря; діагнозів не став.
+Говори лише про тренування, відновлення й харчування.
+Сьогоднішнє тренування (✓ — уже зроблено):\n${ex || 'поки немає'}`;
+}
+
+async function askCoach(text) {
+  const history = coachLog.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+  const model = await loadCoach();
+  let err;
+  for (const name of COACH_MODELS) {
+    try { return (await model(name, coachRules()).startChat({ history }).sendMessage(text)).response.text().trim(); } catch (e) { err = e; }
+  }
+  throw err;
+}
+
+function openCoach() {
+  if ($('.coach')) return;
+  const box = document.createElement('div');
+  box.className = 'coach'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Чат із тренером');
+  box.innerHTML = `
+    <div class="coach-head"><h2>Тренер</h2><button data-x aria-label="Закрити">✕</button></div>
+    <div class="coach-log" aria-live="polite"></div>
+    <div class="coach-hints">${['Як правильно робити?', 'Тренажер зайнятий, чим замінити?', 'Важко, що з вагою?', 'Скільки відпочивати?'].map((h) => `<button class="tool">${h}</button>`).join('')}</div>
+    <div class="coach-in"><textarea rows="1" placeholder="Запитай тренера…" aria-label="Запитання"></textarea><button data-send aria-label="Надіслати">➤</button></div>
+    <div class="coach-legal">Відповідає AI, може помилятись. Захист reCAPTCHA: <a href="https://policies.google.com/privacy">приватність</a>, <a href="https://policies.google.com/terms">умови</a> Google</div>`;
+  document.body.appendChild(box);
+  const log = box.querySelector('.coach-log'); const input = box.querySelector('textarea'); const send = box.querySelector('[data-send]');
+  let failed = '';
+  const draw = () => {
+    const rows = coachLog.map((m) => [m.role === 'user', m.text]);
+    if (!rows.length) rows.push([false, 'Питай про техніку, вагу чи заміну вправи. Твоє тренування я бачу.']);
+    if (coachBusy) rows.push([false, 'Думаю…']);
+    if (failed) rows.push([false, failed]);
+    log.innerHTML = rows.map(([me, t]) => `<div class="msg${me ? ' me' : ''}">${esc(t)}</div>`).join('');
+    log.scrollTop = log.scrollHeight; send.disabled = coachBusy;
+  };
+  const ask = async (raw) => {
+    const text = raw.trim(); if (!text || coachBusy) return;
+    coachBusy = true; failed = ''; input.value = '';
+    const pending = { role: 'user', text };
+    const answer = askCoach(text); // історія — без цього запитання
+    coachLog.push(pending); draw();
+    try { coachLog.push({ role: 'model', text: (await answer) || 'Не зрозумів, спитай інакше.' }); } catch (e) {
+      console.error('coach', e);
+      coachLog.pop(); input.value = text;
+      failed = navigator.onLine === false ? 'Немає інтернету. Спробуй, коли з’явиться зв’язок.' : 'Зараз не виходить відповісти. Спробуй за хвилину.';
+    }
+    coachBusy = false; draw();
+  };
+  // iOS: клавіатура не змінює розмір сторінки — підганяємо вікно під видиму частину.
+  const vv = window.visualViewport;
+  const fit = () => { if (vv) { box.style.height = vv.height + 'px'; box.style.top = vv.offsetTop + 'px'; } log.scrollTop = log.scrollHeight; };
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
+  document.body.style.overflow = 'hidden';
+  box.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-x]')) {
+      if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); }
+      document.body.style.overflow = ''; box.remove();
+    } else if (ev.target.closest('[data-send]')) ask(input.value);
+    else if (ev.target.closest('.coach-hints .tool')) {
+      // Запитання — про вправу, на якій зараз.
+      const now = w && w.ex.find((e) => e.s.some((s) => !s.ok));
+      ask(ev.target.textContent + (now ? ` (${now.n})` : ''));
+    }
+  });
+  input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); ask(input.value); } });
+  draw();
+}
+document.addEventListener('click', (ev) => { if (ev.target.closest('[data-coach]')) openCoach(); });
 
 // Жарт від друга: «платний доступ». Показується один раз; «Оплатити» нічого не оплачує — просто відкриває сторінку.
 function premiumJoke() {
