@@ -79,7 +79,7 @@
   .vid { display:block; padding:8px 0; border-top:1px solid var(--line); color:var(--text); text-decoration:none; }
   .vid b { color:var(--lime); }
   .rir { display:flex; align-items:center; gap:6px; margin:-2px 0 8px 36px; font-size:13px; color:var(--muted); }
-  .rir button { min-width:40px; min-height:32px; border-radius:16px; background:var(--tile2); color:var(--text); border:1px solid var(--line); }
+  .rir button { min-width:40px; min-height:32px; padding:0 12px; border-radius:16px; background:var(--tile2); color:var(--text); border:1px solid var(--line); }
   .rir button.on { background:var(--lime); color:var(--on-lime); border-color:transparent; }
   textarea.note-in { width:100%; min-height:60px; border-radius:12px; border:1px solid var(--line); background:var(--tile2); color:var(--text); font:inherit; padding:8px 10px; margin-bottom:8px; }
   /* Таймер — окремим рядком над «Готово», щоб кнопка не стискалась. */
@@ -197,7 +197,7 @@ function exHtml(e, i) {
            <label class="field"><input inputmode="numeric" aria-label="Повтори, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="r" value="${fmt(s.r)}"><span class="suffix">повт</span></label>`}
       <button class="check ${s.ok ? 'on' : ''}" aria-pressed="${!!s.ok}" aria-label="Підхід ${j + 1} виконано" data-ok="${i}:${j}">✓</button>
     </div>${s.ok && !timed ? `
-    <div class="rir">Ще міг: ${[0, 1, 2, 3].map((q) => `<button class="${s.q === q ? 'on' : ''}" data-q="${i}:${j}:${q}" aria-label="Ще міг ${q === 3 ? '3 і більше' : q} повторів">${q === 0 ? '0' : q === 3 ? '3+' : q}</button>`).join('')}</div>` : ''}`).join('');
+    <div class="rir">Як було: ${FEELS.map(([q, name]) => `<button class="${feel(s.q) === q ? 'on' : ''}" data-q="${i}:${j}:${q}" aria-pressed="${feel(s.q) === q}">${name}</button>`).join('')}</div>` : ''}`).join('');
   const lastTxt = e.last && e.last.length ? 'Минулого разу: ' + e.last.map(setTxt).join(', ') : '';
   // Рекорд — реальний найкращий підхід (вага × повтори), а не розрахунковий максимум.
   const rec = ((w && w.rec) || []).find((r) => r.n === e.n);
@@ -217,7 +217,10 @@ function exHtml(e, i) {
     ${howHtml(e)}${e.per || e.one ? `<p class="note" style="margin:6px 0;color:var(--lime)">${esc(e.per || 'Вага однієї гантелі')}</p>` : ''}${rows}
     <button class="add" data-add="${i}">+ Підхід</button></section>`;
 }
-const setTxt = (s) => (s.d ? `${s.d} с` : `${s.w ?? '—'}×${s.r ?? 0}`) + (s.q != null ? ` (+${s.q})` : '');
+// Як пішов підхід (те саме, що у FitAI): зберігається як «скільки ще міг» — важко 0–1, норм 2–3, комфортненько 4+.
+const FEELS = [[1, 'Важко'], [2, 'Норм'], [4, 'Комфортненько']];
+const feel = (q) => (q == null ? null : q <= 1 ? 1 : q <= 3 ? 2 : 4);
+const setTxt = (s) => (s.d ? `${s.d} с` : `${s.w ?? '—'}×${s.r ?? 0}`) + (s.q != null ? ` (${FEELS.find(([q]) => q === feel(s.q))[1].toLowerCase()})` : '');
 
 /** «Як виконувати»: м'язи, кроки, помилки, порада й відео з акцентом — згорнуто, щоб не заважати під час підходів. */
 function howHtml(e) {
@@ -377,7 +380,7 @@ app.addEventListener('click', (ev) => {
   const q = ev.target.closest('[data-q]'); const noteBtn = ev.target.closest('[data-note]'); const swap = ev.target.closest('[data-swap]');
   if (q) {
     const [i, j, v] = q.dataset.q.split(':').map(Number); const s = w.ex[i].s[j];
-    s.q = s.q === v ? null : v; save(); render(); return;
+    s.q = feel(s.q) === v ? null : v; save(); render(); return;
   }
   if (noteBtn) { const i = Number(noteBtn.dataset.note); editingNote = editingNote === i ? -1 : i; render(); if (editingNote === i) $(`[data-note-in="${i}"]`)?.focus(); return; }
   if (swap) { showSwap(Number(swap.dataset.swap)); return; }
@@ -385,7 +388,7 @@ app.addEventListener('click', (ev) => {
     const [i, j] = ok.dataset.ok.split(':').map(Number); const s = w.ex[i].s[j];
     s.ok = !s.ok; ok.classList.toggle('on', s.ok); ok.setAttribute('aria-pressed', s.ok);
     if (s.ok) startRest(w.ex[i].rest || 90);
-    save(); updateDone(); render(); // показати «Ще міг» під підходом
+    save(); updateDone(); render(); // показати «Як було» під підходом
     if (s.ok) $(`[data-ok="${i}:${j}"]`)?.classList.add('pop');
   } else if (add) {
     const e = w.ex[add.dataset.add]; const last = e.s[e.s.length - 1] || {};
