@@ -33,6 +33,13 @@
   @keyframes pop { 0%{transform:scale(.8)} 70%{transform:scale(1.08)} 100%{transform:scale(1)} }
   @media (prefers-reduced-motion: reduce) { .check.pop { animation:none; } }
   .add { background:none; color:var(--lime); padding:10px 4px; min-height:44px; }
+  .bin { width:52px; height:52px; border-radius:50%; background:none; color:#ff6b6b; font-size:22px; border:1px solid #ff6b6b; }
+  .ex-head { display:flex; align-items:flex-start; gap:8px; }
+  .ex-head .ex-name { flex:1; }
+  .drag { flex:none; width:44px; height:44px; margin:-8px -6px 0 0; border-radius:22px; background:none; color:var(--muted); font-size:22px; touch-action:none; }
+  .tile { transition:transform .15s ease; }
+  .tile.dragging { transition:none; position:relative; z-index:5; box-shadow:0 8px 28px rgba(0,0,0,.6); outline:2px solid var(--lime); }
+  @media (prefers-reduced-motion: reduce) { .tile { transition:none; } }
   .bar { position:fixed; left:0; right:0; bottom:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--tile);
          display:flex; gap:10px; align-items:center; max-width:640px; margin-inline:auto; }
   .primary { flex:1; height:56px; border-radius:28px; background:var(--lime); color:var(--on-lime); font-size:17px; font-weight:800; }
@@ -195,7 +202,9 @@ function exHtml(e, i) {
         ? `<label class="field"><input inputmode="numeric" aria-label="Секунди, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="d" value="${fmt(s.d)}"><span class="suffix">с</span></label>`
         : `<label class="field"><input inputmode="decimal" aria-label="Вага, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="w" value="${fmt(s.w)}" placeholder="—"><span class="suffix">кг</span></label>
            <label class="field"><input inputmode="numeric" aria-label="Повтори, підхід ${j + 1}" data-i="${i}" data-j="${j}" data-k="r" value="${fmt(s.r)}"><span class="suffix">повт</span></label>`}
-      <button class="check ${s.ok ? 'on' : ''}" aria-pressed="${!!s.ok}" aria-label="Підхід ${j + 1} виконано" data-ok="${i}:${j}">✓</button>
+      ${removing === i
+        ? `<button class="bin" aria-label="Видалити підхід ${j + 1}" data-del="${i}:${j}">🗑</button>`
+        : `<button class="check ${s.ok ? 'on' : ''}" aria-pressed="${!!s.ok}" aria-label="Підхід ${j + 1} виконано" data-ok="${i}:${j}">✓</button>`}
     </div>${s.ok && !timed ? `
     <div class="rir">Як було: ${FEELS.map(([q, name]) => `<button class="${feel(s.q) === q ? 'on' : ''}" data-q="${i}:${j}:${q}" aria-pressed="${feel(s.q) === q}">${name}</button>`).join('')}</div>` : ''}`).join('');
   const lastTxt = e.last && e.last.length ? 'Минулого разу: ' + e.last.map(setTxt).join(', ') : '';
@@ -210,12 +219,13 @@ function exHtml(e, i) {
     e.alt && e.alt.length && !started ? `<button class="tool" data-swap="${i}">⇄ Замінити</button>` : '',
     `<span class="tool" style="border:0;background:none;color:var(--muted)">⏱ відпочинок ${e.rest || 90} с</span>`,
   ].join('');
-  return `<section class="tile"><div class="ex-name">${esc(e.n)}</div>${info ? `<p class="note" style="margin:-6px 0 8px">${esc(info)}</p>` : ''}
+  const handle = w.ex.length > 1 ? `<button class="drag" data-drag="${i}" aria-label="Перетягни, щоб змінити порядок: ${esc(e.n)}. Стрілки вгору й вниз теж працюють">⇅</button>` : '';
+  return `<section class="tile" data-ex="${i}"><div class="ex-head"><div class="ex-name">${esc(e.n)}</div>${handle}</div>${info ? `<p class="note" style="margin:-6px 0 8px">${esc(info)}</p>` : ''}
     ${note ? `<p class="note" style="margin:-4px 0 8px;color:var(--lime)">📌 ${esc(note)}</p>` : ''}
     <div class="tools">${tools}</div>
     ${editingNote === i ? `<textarea class="note-in" data-note-in="${i}" placeholder="Напр.: сидіння на 4, ручки вузько">${esc(note)}</textarea>` : ''}
     ${howHtml(e)}${e.per || e.one ? `<p class="note" style="margin:6px 0;color:var(--lime)">${esc(e.per || 'Вага однієї гантелі')}</p>` : ''}${rows}
-    <button class="add" data-add="${i}">+ Підхід</button></section>`;
+    <button class="add" data-add="${i}">+ Підхід</button>${e.s.length > 1 ? `<button class="add" data-rm="${i}">${removing === i ? 'Готово' : '− Підхід'}</button>` : ''}</section>`;
 }
 // Як пішов підхід (те саме, що у FitAI): зберігається як «скільки ще міг» — важко 0–1, норм 2–3, комфортненько 4+.
 const FEELS = [[1, 'Важко'], [2, 'Норм'], [4, 'Комфортненько']];
@@ -237,6 +247,7 @@ function howHtml(e) {
 
 // Нотатки до вправ — лише на цьому телефоні (для нього самого: налаштування тренажера тощо).
 let editingNote = -1;
+let removing = -1; // вправа, де замість ✓ показано 🗑 (як у FitAI: «− Підхід» → тапни будь-який підхід)
 const getNote = (id) => { try { return localStorage.getItem('fitai-note-' + id) || ''; } catch (e) { return ''; } };
 const setNote = (id, t) => { try { t ? localStorage.setItem('fitai-note-' + id, t) : localStorage.removeItem('fitai-note-' + id); } catch (e) {} };
 const dateTxt = (ms) => new Date(ms).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
@@ -384,6 +395,13 @@ app.addEventListener('click', (ev) => {
   }
   if (noteBtn) { const i = Number(noteBtn.dataset.note); editingNote = editingNote === i ? -1 : i; render(); if (editingNote === i) $(`[data-note-in="${i}"]`)?.focus(); return; }
   if (swap) { showSwap(Number(swap.dataset.swap)); return; }
+  const rm = ev.target.closest('[data-rm]'); const del = ev.target.closest('[data-del]');
+  if (rm) { const i = Number(rm.dataset.rm); removing = removing === i ? -1 : i; render(); return; }
+  if (del) {
+    const [i, j] = del.dataset.del.split(':').map(Number); const e = w.ex[i];
+    e.s.splice(j, 1); if (e.s.length <= 1) removing = -1;
+    save(); updateDone(); render(); return;
+  }
   if (ok) {
     const [i, j] = ok.dataset.ok.split(':').map(Number); const s = w.ex[i].s[j];
     s.ok = !s.ok; ok.classList.toggle('on', s.ok); ok.setAttribute('aria-pressed', s.ok);
@@ -396,7 +414,21 @@ app.addEventListener('click', (ev) => {
   }
 });
 
-$('#done').addEventListener('click', async () => {
+// «Готово» питає, щоб випадковий тап не закрив тренування посеред залу.
+$('#done').addEventListener('click', () => {
+  const all = w.ex.reduce((n, e) => n + e.s.length, 0); const ok = w.ex.reduce((n, e) => n + e.s.filter((s) => s.ok).length, 0);
+  const sheet = document.createElement('div'); sheet.className = 'sheet';
+  sheet.innerHTML = `<div class="sheet-body"><h2>Завершити тренування?</h2>
+    <p class="muted">Виконано ${ok} з ${all} підходів.${ok < all ? ' Невідмічені не підуть у результат.' : ''}</p>
+    <button class="primary" style="width:100%" data-yes>Завершити й надіслати</button>
+    <button class="secondary" data-close>Тренуюсь далі</button></div>`;
+  sheet.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-yes]')) { sheet.remove(); sendDone(); }
+    else if (ev.target === sheet || ev.target.closest('[data-close]')) sheet.remove();
+  });
+  document.body.appendChild(sheet);
+});
+async function sendDone() {
   clearTimeout(syncT); syncT = null;
   const result = buildResult(true);
   if (cloudKey) {
@@ -413,6 +445,45 @@ $('#done').addEventListener('click', async () => {
   }
   const url = location.origin + location.pathname + '#r=' + (await pack(result));
   showSendSheet(url);
+}
+
+// Перетягування вправи за ⇅: плитка їде за пальцем, решта розступаються, порядок міняється, коли відпустиш.
+let drag = null;
+app.addEventListener('pointerdown', (ev) => {
+  const h = ev.target.closest('[data-drag]'); if (!h) return;
+  ev.preventDefault();
+  const tiles = [...app.querySelectorAll('section.tile[data-ex]')]; const from = Number(h.dataset.drag);
+  const mids = tiles.map((t) => { const b = t.getBoundingClientRect(); return b.top + scrollY + b.height / 2; });
+  drag = { tiles, from, to: from, mids, y0: ev.clientY + scrollY, y: ev.clientY, gap: tiles[from].getBoundingClientRect().height + 12 };
+  tiles[from].classList.add('dragging'); h.setPointerCapture(ev.pointerId);
+  requestAnimationFrame(autoScroll);
+});
+app.addEventListener('pointermove', (ev) => { if (drag) { drag.y = ev.clientY; dragMove(); } });
+function dragMove() {
+  const d = drag; const dy = d.y + scrollY - d.y0; const c = d.mids[d.from] + dy;
+  d.to = d.mids.filter((m, k) => k !== d.from && m < c).length;
+  d.tiles.forEach((t, k) => {
+    t.style.transform = k === d.from ? `translateY(${dy}px)`
+      : k > d.from && k <= d.to ? `translateY(${-d.gap}px)` : k < d.from && k >= d.to ? `translateY(${d.gap}px)` : '';
+  });
+}
+// Палець біля краю екрана — гортаємо самі (знизу ще панель «Готово»).
+function autoScroll() {
+  if (!drag) return;
+  const v = drag.y < 90 ? -14 : drag.y > innerHeight - 200 ? 14 : 0;
+  if (v) { scrollBy(0, v); dragMove(); }
+  requestAnimationFrame(autoScroll);
+}
+function moveEx(from, to) {
+  if (from === to || to < 0 || to >= w.ex.length) return false;
+  const [e] = w.ex.splice(from, 1); w.ex.splice(to, 0, e); removing = -1; editingNote = -1; save(); return true;
+}
+const endDrag = () => { if (!drag) return; const { from, to } = drag; drag = null; moveEx(from, to); render(); };
+app.addEventListener('pointerup', endDrag); app.addEventListener('pointercancel', endDrag);
+app.addEventListener('keydown', (ev) => {
+  const h = ev.target.closest('[data-drag]'); if (!h || !['ArrowUp', 'ArrowDown'].includes(ev.key)) return;
+  ev.preventDefault(); const i = Number(h.dataset.drag); const to = i + (ev.key === 'ArrowUp' ? -1 : 1);
+  if (moveEx(i, to)) { render(); $(`[data-drag="${to}"]`)?.focus(); }
 });
 
 /** Заміна вправи, якщо тренажер зайнятий: заміни теж без ніг і зі своїми підходами. */
