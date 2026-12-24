@@ -217,6 +217,7 @@ function exHtml(e, i) {
   const tools = [
     `<button class="tool" data-note="${i}">✎ ${note ? 'Нотатка' : 'Додати нотатку'}</button>`,
     e.alt && e.alt.length && !started ? `<button class="tool" data-swap="${i}">⇄ Замінити</button>` : '',
+    w.ex.length > 1 ? `<button class="tool" data-drop="${i}">🗑 Прибрати вправу</button>` : '',
     `<span class="tool" style="border:0;background:none;color:var(--muted)">⏱ відпочинок ${e.rest || 90} с</span>`,
   ].join('');
   const handle = w.ex.length > 1 ? `<button class="drag" data-drag="${i}" aria-label="Перетягни, щоб змінити порядок: ${esc(e.n)}. Стрілки вгору й вниз теж працюють">⇅</button>` : '';
@@ -395,6 +396,8 @@ app.addEventListener('click', (ev) => {
   }
   if (noteBtn) { const i = Number(noteBtn.dataset.note); editingNote = editingNote === i ? -1 : i; render(); if (editingNote === i) $(`[data-note-in="${i}"]`)?.focus(); return; }
   if (swap) { showSwap(Number(swap.dataset.swap)); return; }
+  const drop = ev.target.closest('[data-drop]');
+  if (drop) { showDrop(Number(drop.dataset.drop)); return; }
   const rm = ev.target.closest('[data-rm]'); const del = ev.target.closest('[data-del]');
   if (rm) { const i = Number(rm.dataset.rm); removing = removing === i ? -1 : i; render(); return; }
   if (del) {
@@ -485,6 +488,22 @@ app.addEventListener('keydown', (ev) => {
   ev.preventDefault(); const i = Number(h.dataset.drag); const to = i + (ev.key === 'ArrowUp' ? -1 : 1);
   if (moveEx(i, to)) { render(); $(`[data-drag="${to}"]`)?.focus(); }
 });
+
+/** Прибрати вправу з тренування (травма, немає часу): у результат вона не піде. Питаємо, бо назад не повернути. */
+function showDrop(i) {
+  const e = w.ex[i]; const ok = e.s.filter((s) => s.ok).length;
+  const sheet = document.createElement('div'); sheet.className = 'sheet';
+  sheet.innerHTML = `<div class="sheet-body"><h2>Прибрати «${esc(e.n)}»?</h2>
+    <p class="muted">${ok ? `Відмічені підходи (${ok}) теж зникнуть.` : 'Вправа зникне з цього тренування.'}</p>
+    <button class="primary" style="width:100%" data-yes>Прибрати</button>
+    <button class="secondary" data-close>Залишити</button></div>`;
+  sheet.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-yes]')) {
+      w.ex.splice(i, 1); removing = -1; editingNote = -1; save(); updateDone(); render(); sheet.remove();
+    } else if (ev.target === sheet || ev.target.closest('[data-close]')) sheet.remove();
+  });
+  document.body.appendChild(sheet);
+}
 
 /** Заміна вправи, якщо тренажер зайнятий: заміни теж без ніг і зі своїми підходами. */
 function showSwap(i) {
